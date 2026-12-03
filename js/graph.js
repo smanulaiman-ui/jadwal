@@ -214,7 +214,8 @@
 
   /* ---------- In-browser fallback: build the graph straight from OpenStreetMap (Overpass) ---------- */
 
-  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter'];
 
   async function overpass(query, onProgress) {
     let lastErr;
