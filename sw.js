@@ -1,12 +1,18 @@
 /* Jadwal service worker - offline map & pathfinding.
  * App shell + Leaflet + road graph: cache-first (works with no internet after the first visit).
- * Map tiles: only tiles you have already viewed are kept (no bulk pre-downloading, per OSM/CARTO policy). */
-const VERSION = 'jadwal-v1';
+ * Map tiles (OpenFreeMap vector / OSM raster fallback): only tiles you have already viewed are kept
+ * (no bulk pre-downloading, per tile-server policies). The party relay (ntfy.sh) is never cached. */
+const VERSION = 'jadwal-v3';
 const SHELL = [
-  './', 'index.html', 'css/style.css', 'js/graph.js', 'js/algorithms.js', 'js/app.js',
-  'manifest.webmanifest', 'icon.svg',
+  './', 'index.html', 'css/style.css', 'js/graph.js', 'js/algorithms.js', 'js/conditions.js', 'js/party.js',
+  'js/basemap.js', 'js/app.js',
+  'manifest.webmanifest', 'icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
+  'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css',
+  'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js',
+  'https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.min.js',
 ];
 const TILE_CACHE = 'jadwal-tiles-v2', MAX_TILES = 1500;
 
@@ -28,7 +34,8 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  const isTile = /tile\.openstreetmap\.org|basemaps\.cartocdn\.com/.test(url.host);
+  // map tiles, vector style, fonts and sprites: cache-first, only what was actually viewed
+  const isTile = /tile\.openstreetmap\.org|tiles\.openfreemap\.org/.test(url.host);
   if (isTile) {
     e.respondWith(caches.open(TILE_CACHE).then(async (c) => {
       const hit = await c.match(req);
@@ -42,7 +49,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // road graph & app files: network first when online (to get updates), cache as fallback
-  if (url.origin === location.origin || url.host === 'cdnjs.cloudflare.com') {
+  if (url.origin === location.origin || url.host === 'cdnjs.cloudflare.com' || url.host === 'cdn.jsdelivr.net') {
     e.respondWith(fetch(req).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
       return res;

@@ -12,6 +12,10 @@
  *
  * Edge cost = travel time in seconds (length / speed), adjusted by traffic multipliers, checkpoint
  * delays and blocked roads (Infinity).
+ *
+ * Transport-aware fairness: every friend can have their OWN cost array (car / bus / on foot) and a
+ * start delay (e.g. waiting for a bus). Each frontier is still an ordinary Dijkstra over non-negative
+ * weights with its own start distance, so the early-stop proof above is unchanged.
  */
 (function (root) {
   'use strict';
@@ -67,25 +71,46 @@
     }
   }
 
+  /** How each way of travelling is modelled (speeds in km/h). */
+  const MODES = {
+    car:  { label: 'Car',     startDelay: 0 },
+    bus:  { label: 'Bus',     startDelay: 480, busKph: 20, walkKph: 4.8 }, // ~8 min wait; walk to the main road
+    walk: { label: 'On foot', startDelay: 0,   walkKph: 4.8 },
+  };
+  const BUS_ROAD = [1, 1, 1, 1, 1, 0, 0, 1]; // classes a bus runs on (motorway..tertiary + links)
+
   /**
-   * Per-road cost model. hazards: Map(segId -> {type:'block'|'checkpoint'|'jam'}).
-   * traffic: { peak: bool } - rush hour slows arterial roads.
+   * Per-road cost model (seconds). hazards: Map(segId -> {type, factor?}):
+   *   block = closed (Infinity) · jam = 3x + 2 min · checkpoint = 1.5x + 7 min ·
+   *   congestion = typical hotspot, x factor · security = x factor + 20 s (Red Zone style pickets).
+   * traffic: { peak: bool } rush hour slows arterial roads. mode: 'car' | 'bus' | 'walk'.
    */
-  function buildCosts(g, hazards, traffic = {}) {
+  function buildCosts(g, hazards, traffic = {}, mode = 'car') {
     const cost = new Float64Array(g.S);
     const peakMult = traffic.peak ? [1.3, 1.8, 1.7, 1.5, 1.3, 1.1, 1.05, 1.6] : null;
+    const M = MODES[mode] || MODES.car;
     for (let s = 0; s < g.S; s++) {
-      let t = g.segLen[s] / (g.segSpeed[s] / 3.6);
-      if (peakMult) t *= peakMult[g.segCls[s]];
+      const cls = g.segCls[s];
+      let t;
+      if (mode === 'walk') t = g.segLen[s] / (M.walkKph / 3.6) * (cls === 0 ? 1.5 : 1); // motorways: detour to a crossing
+      else if (mode === 'bus') t = BUS_ROAD[cls] ? g.segLen[s] / (Math.min(g.segSpeed[s], M.busKph) / 3.6)
+        : g.segLen[s] / (M.walkKph / 3.6);
+      else t = g.segLen[s] / (g.segSpeed[s] / 3.6);
+      if (peakMult && (mode === 'car' || (mode === 'bus' && BUS_ROAD[cls]))) t *= peakMult[cls];
       cost[s] = t;
     }
     if (hazards) for (const [s, h] of hazards) {
-      if (h.type === 'block') cost[s] = Infinity;
-      else if (h.type === 'jam') cost[s] = cost[s] * 3 + 120;         // 3x slower + 2 min
-      else if (h.type === 'checkpoint') cost[s] = cost[s] * 1.5 + 420; // ~7 min stop
+      if (h.type === 'block') cost[s] = Infinity;                            // closed for everyone
+      else if (mode === 'walk') continue;                                    // traffic doesn't slow walkers
+      else if (h.type === 'jam') cost[s] = cost[s] * 3 + 120;                // 3x slower + 2 min
+      else if (h.type === 'checkpoint') cost[s] = cost[s] * 1.5 + 420;       // ~7 min stop
+      else if (h.type === 'congestion') cost[s] *= h.factor || 1.8;          // known daily hotspot
+      else if (h.type === 'security') cost[s] = cost[s] * (h.factor || 1.4) + 20;
     }
     return cost;
   }
+  /** Accept one shared cost array or one per source. */
+  const perSource = (cost, k) => (Array.isArray(cost) ? cost : Array.from({ length: k }, () => cost));
 
   function newState(N) {
     const dist = new Float64Array(N).fill(Infinity);
@@ -96,16 +121,17 @@
   }
 
   /** "One by One": full-city Dijkstra from each friend, then minimax over all nodes. */
-  function sequential(g, sources, cost, { record = true } = {}) {
+  function sequential(g, sources, cost, { record = true, offsets = null } = {}) {
     const t0 = performance.now();
-    const k = sources.length, N = g.N;
+    const k = sources.length, N = g.N, C = perSource(cost, k);
     const states = [], log = record ? new EventLog() : null;
     let work = 0, settled = 0;
     const perSourceWork = [];
     for (let i = 0; i < k; i++) {
       const st = newState(N); states.push(st);
       const heap = new MinHeap(4096);
-      st.dist[sources[i]] = 0; heap.push(0, sources[i]);
+      const d0 = offsets ? offsets[i] : 0, ci = C[i];
+      st.dist[sources[i]] = d0; heap.push(d0, sources[i]);
       const before = work;
       while (heap.size) {
         heap.pop();
@@ -114,7 +140,7 @@
         st.done[u] = 1; settled++;
         for (let e = g.outStart[u]; e < g.outStart[u + 1]; e++) {
           work++;
-          const v = g.outTo[e], nd = du + cost[g.outSeg[e]];
+          const v = g.outTo[e], nd = du + ci[g.outSeg[e]];
           if (nd < st.dist[v]) { st.dist[v] = nd; st.parent[v] = u; st.parentSeg[v] = g.outSeg[e]; heap.push(nd, v); }
         }
         if (log) log.add(u, st.parent[u], i, work);
@@ -132,15 +158,16 @@
   }
 
   /** "All at Once": simultaneous multi-source flood fill with early stop at the first common node. */
-  function simultaneous(g, sources, cost, { record = true } = {}) {
+  function simultaneous(g, sources, cost, { record = true, offsets = null } = {}) {
     const t0 = performance.now();
-    const k = sources.length, N = g.N;
+    const k = sources.length, N = g.N, C = perSource(cost, k);
     const states = [], log = record ? new EventLog() : null;
     const reached = new Uint8Array(N);
     const heap = new MinHeap(8192);
     for (let i = 0; i < k; i++) {
       const st = newState(N); states.push(st);
-      st.dist[sources[i]] = 0; heap.push(0, sources[i] * 8 + i);
+      const d0 = offsets ? offsets[i] : 0;
+      st.dist[sources[i]] = d0; heap.push(d0, sources[i] * 8 + i);
     }
     let work = 0, settled = 0, meet = -1, longest = Infinity;
     while (heap.size) {
@@ -153,7 +180,7 @@
       if (++reached[u] === k) { meet = u; longest = du; break; }
       for (let e = g.outStart[u]; e < g.outStart[u + 1]; e++) {
         work++;
-        const v = g.outTo[e], nd = du + cost[g.outSeg[e]];
+        const v = g.outTo[e], nd = du + C[i][g.outSeg[e]];
         if (nd < st.dist[v]) { st.dist[v] = nd; st.parent[v] = u; st.parentSeg[v] = g.outSeg[e]; heap.push(nd, v * 8 + i); }
       }
     }
@@ -162,10 +189,11 @@
   }
 
   /** Shortest path from each source to a fixed target (used for venues & navigation reroutes). */
-  function toTarget(g, sources, target, cost) {
-    const states = sources.map((s) => {
-      const st = newState(g.N), heap = new MinHeap(4096);
-      st.dist[s] = 0; heap.push(0, s);
+  function toTarget(g, sources, target, cost, offsets = null) {
+    const C = perSource(cost, sources.length);
+    const states = sources.map((s, i) => {
+      const st = newState(g.N), heap = new MinHeap(4096), cost = C[i], d0 = offsets ? offsets[i] : 0;
+      st.dist[s] = d0; heap.push(d0, s);
       while (heap.size) {
         heap.pop();
         const u = heap.topVal, du = heap.topKey;
@@ -224,7 +252,7 @@
       .map(({ turn, name, metres, node }) => ({ turn, name, metres, node }));
   }
 
-  const api = { MinHeap, buildCosts, sequential, simultaneous, toTarget, path, directions };
+  const api = { MinHeap, MODES, buildCosts, sequential, simultaneous, toTarget, path, directions };
   root.JadwalAlgo = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

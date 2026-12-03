@@ -1,12 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0b0f17"/>
-  <g stroke-width="4" stroke-linecap="round" fill="none">
-    <path d="M12 14 L32 32" stroke="#FFC83D"/>
-    <path d="M52 14 L32 32" stroke="#FF4FA3"/>
-    <path d="M12 52 L32 32" stroke="#22D3EE"/>
-    <path d="M52 52 L32 32" stroke="#A78BFA"/>
-  </g>
-  <circle cx="12" cy="14" r="5" fill="#FFC83D"/><circle cx="52" cy="14" r="5" fill="#FF4FA3"/>
-  <circle cx="12" cy="52" r="5" fill="#22D3EE"/><circle cx="52" cy="52" r="5" fill="#A78BFA"/>
-  <circle cx="32" cy="32" r="7" fill="#fff" stroke="#FFC83D" stroke-width="3"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2F8CFF"/><stop offset="1" stop-color="#5B4DF5"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14.5" fill="url(#bg)"/>
+  <!-- the "ping": where everyone meets -->
+  <ellipse cx="32" cy="46.5" rx="17" ry="4.6" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="2"/>
+  <ellipse cx="32" cy="46.5" rx="9.5" ry="2.6" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2"/>
+  <!-- pin -->
+  <path d="M32 11.5c-7.5 0-13.5 5.8-13.5 13.1 0 9.4 13.5 21.4 13.5 21.4s13.5-12 13.5-21.4c0-7.3-6-13.1-13.5-13.1z" fill="#fff"/>
+  <circle cx="32" cy="24.6" r="5" fill="#4369FA"/>
 </svg>

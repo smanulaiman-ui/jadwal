@@ -272,7 +272,7 @@
       if (t.oneway === 'no') oneway = false;
       const reverse = t.oneway === '-1';
       if (reverse) oneway = true;
-      const name = t.name || t.ref || '';
+      const name = t['name:en'] || t.name || t.ref || '';   // English first (OSM 'name' is often Urdu here)
       if (!nameIdx.has(name)) { nameIdx.set(name, names.length); names.push(name); }
       const ni = nameIdx.get(name);
       const list = reverse ? el.nodes.slice().reverse() : el.nodes;
@@ -289,21 +289,27 @@
     }
 
     let pois = [], places = [];
-    try {
-      onStatus && onStatus('Downloading cafés, restaurants and sector names…');
-      const extra = await overpass(
-        `[out:json][timeout:90];(nwr["amenity"~"^(cafe|restaurant|fast_food|ice_cream|food_court|cinema)$"]["name"](${b});` +
-        `nwr["leisure"="park"]["name"](${b});nwr["shop"="mall"]["name"](${b});` +
-        `node["place"~"^(suburb|neighbourhood|quarter|village|town)$"]["name"](${b}););out center qt;`);
-      for (const el of extra.elements) {
-        const t = el.tags || {}; const la = el.lat ?? el.center?.lat, lo = el.lon ?? el.center?.lon;
-        if (la == null) continue;
-        if (t.place) places.push([t.name, la, lo]);
-        else pois.push([la, lo, t.amenity || t.leisure || t.shop || 'place', t.name]);
-      }
-    } catch (e) { console.warn('Venue download skipped', e); }
+    try { ({ pois, places } = await downloadExtras(bbox, onStatus)); } catch (e) { console.warn('Venue download skipped', e); }
 
-    return { version: 1, source: 'OpenStreetMap contributors (ODbL) via Overpass', bbox, nodes, segs, names, pois, places };
+    return { version: 2, source: 'OpenStreetMap contributors (ODbL) via Overpass', bbox, nodes, segs, names, pois, places };
+  }
+
+  /** Cafés/restaurants/parks/malls (pois) and sector/area names (places), English names preferred. */
+  async function downloadExtras(bbox, onStatus) {
+    const b = bbox.join(','), pois = [], places = [];
+    onStatus && onStatus('Downloading cafés, restaurants and sector names…');
+    const extra = await overpass(
+      `[out:json][timeout:90];(nwr["amenity"~"^(cafe|restaurant|fast_food|ice_cream|food_court|cinema)$"]["name"](${b});` +
+      `nwr["leisure"="park"]["name"](${b});nwr["shop"="mall"]["name"](${b});` +
+      `node["place"~"^(suburb|neighbourhood|quarter|village|town)$"]["name"](${b}););out center qt;`);
+    for (const el of extra.elements) {
+      const t = el.tags || {}; const la = el.lat ?? el.center?.lat, lo = el.lon ?? el.center?.lon;
+      if (la == null) continue;
+      const name = t['name:en'] || t.name;
+      if (t.place) places.push([name, la, lo]);
+      else pois.push([la, lo, t.amenity || t.leisure || t.shop || 'place', name]);
+    }
+    return { pois, places };
   }
 
   /* ---------- IndexedDB cache so the graph works offline after the first load ---------- */
@@ -334,7 +340,14 @@
         if (res.ok) return { graph: new RoadGraph(await res.json()), from: 'file' };
       } catch (e) { /* not present */ }
       const cached = await cacheGet('graph');
-      if (cached) { onStatus && onStatus('Loading cached road network…'); return { graph: new RoadGraph(cached), from: 'cache' }; }
+      if (cached) {
+        onStatus && onStatus('Loading cached road network…');
+        if ((cached.version || 1) < 2) {         // older copy: refresh place/venue names in English (roads stay)
+          try { Object.assign(cached, await downloadExtras(cached.bbox || DEFAULT_BBOX, onStatus), { version: 2 }); await cachePut('graph', cached); }
+          catch (e) { /* offline: keep the old names */ }
+        }
+        return { graph: new RoadGraph(cached), from: 'cache' };
+      }
     }
     const data = await buildFromOverpass(DEFAULT_BBOX, onStatus);
     await cachePut('graph', data);

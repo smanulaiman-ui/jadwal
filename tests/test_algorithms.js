@@ -50,5 +50,27 @@ for (let t = 0; t < 30; t++) {
   if (t < 6) console.log(`grid ${g.N} nodes, ${k} friends: longest trip ${(fast.longest / 60).toFixed(1)} min | ` +
     `work slow ${slow.work} vs fast ${fast.work} -> ${(100 * (1 - fast.work / slow.work)).toFixed(0)}% saved`);
 }
+// Transport-aware: each friend has their own mode (car / bus / on foot) and start delay.
+let mixedFail = 0;
+for (let t = 0; t < 20; t++) {
+  const g = syntheticCity(50 + (t % 3) * 20, 101 + t * 17);
+  let y = t + 7;
+  const pick = () => { for (;;) { y = (y * 48271) % 2147483647; const n = y % g.N; if (g.inMain[n]) return n; } };
+  const k = 2 + (t % 4);
+  const sources = Array.from({ length: k }, pick);
+  const modes = sources.map((_, i) => ['car', 'bus', 'walk'][(i + t) % 3]);
+  const hazards = new Map();
+  for (let h = 0; h < 30; h++) { y = (y * 48271) % 2147483647; hazards.set(y % g.S, { type: ['jam', 'congestion', 'security'][h % 3], factor: 1.7 }); }
+  const costs = modes.map((m) => A.buildCosts(g, hazards, { peak: t % 2 === 0 }, m));
+  const offsets = modes.map((m) => A.MODES[m].startDelay);
+  const slow = A.sequential(g, sources, costs, { offsets, record: false });
+  const fast = A.simultaneous(g, sources, costs, { offsets, record: false });
+  const check = Math.max(...slow.states.map((s) => s.dist[fast.meet]));
+  if (Math.abs(slow.longest - fast.longest) > 1e-6 || Math.abs(check - fast.longest) > 1e-6) {
+    mixedFail++; console.log('FAIL mixed', t, modes.join('/'), slow.longest, fast.longest, check);
+  }
+}
+failures += mixedFail;
+console.log(mixedFail ? `${mixedFail} mixed-transport FAILURES` : 'All 20 mixed car/bus/walk cities: simultaneous == sequential minimax ✔');
 console.log(failures ? `${failures} FAILURES` : 'All 30 random cities: simultaneous == sequential minimax ✔');
 process.exit(failures ? 1 : 0);

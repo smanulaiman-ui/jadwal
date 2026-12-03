@@ -5,127 +5,250 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Jadwal — Islamabad Optimal Meetup Finder</title>
   <meta name="description" content="Find the fairest meetup point in Islamabad on the real road network, and watch graph search algorithms work.">
-  <meta name="theme-color" content="#0b0f17">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <!-- Installed-app behaviour on phones (Android + iPhone "Add to Home Screen") -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Jadwal">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <!-- SF-Symbols-style line icons, referenced with <svg><use href="#i-name"/></svg> -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-xmark" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-party" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2c.5-.1 1-.2 1.5-.2 2.2 0 3.9 1.5 4.4 4"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></symbol>
+      <symbol id="i-ping" viewBox="0 0 24 24"><path d="M12 3.5c-3.3 0-6 2.6-6 5.8C6 13.5 12 19 12 19s6-5.5 6-9.7c0-3.2-2.7-5.8-6-5.8z"/><circle cx="12" cy="9.3" r="2"/><path d="M6.5 20.5h11" opacity=".6"/></symbol>
+      <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 16.5V12l1.8-4.6A2 2 0 0 1 8.7 6h6.6a2 2 0 0 1 1.9 1.4L19 12v4.5"/><path d="M4 12h16v4.5H4z"/><circle cx="7.5" cy="16.8" r="1.6"/><circle cx="16.5" cy="16.8" r="1.6"/></symbol>
+      <symbol id="i-bus" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="14" rx="3"/><path d="M5 11h14M8 17.5V20M16 17.5V20"/><circle cx="8.5" cy="14.3" r=".9"/><circle cx="15.5" cy="14.3" r=".9"/></symbol>
+      <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="13" cy="4.5" r="1.8"/><path d="m10 21 2-6-2.5-2.5L11 8l3 2.5 3 1"/><path d="m11 8-3.5 2L6 13"/><path d="m12 15 3 2 1 4"/></symbol>
+      <symbol id="i-traffic" viewBox="0 0 24 24"><rect x="8" y="2.5" width="8" height="19" rx="4"/><circle cx="12" cy="7" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="17" r="1.5"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17h.01"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 3 7.8 7 9.5 4-1.7 7-5.2 7-9.5V6z"/></symbol>
+      <symbol id="i-steer" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M3.8 10.5h6.3M13.9 10.5h6.3M12 14v6.5"/></symbol>
+      <symbol id="i-nav" viewBox="0 0 24 24"><path d="M20 4 4 11l7 2 2 7z"/></symbol>
+      <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v9.5h14V11h-1"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4"/><path d="M5 19.5h14"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/></symbol>
+      <symbol id="i-cup" viewBox="0 0 24 24"><path d="M5 8h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 9.5h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5v2M11 3v2.5M14 3.5v2"/></symbol>
+      <symbol id="i-fork" viewBox="0 0 24 24"><path d="M7 3v7a2 2 0 0 0 4 0V3M9 12v9M16 3c-1.7 1.3-2.5 3.5-2.5 6.5V13H17V3zM17 13v8"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 5v14M16 5v14M4 9.5h4M16 9.5h4M4 14.5h4M16 14.5h4"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    </defs>
+  </svg>
+
   <div id="app">
-    <aside id="panel" aria-label="Controls">
-      <header class="brand">
-        <div class="logo">جدول</div>
-        <div>
-          <h1>JADWAL</h1>
-          <p>Islamabad Optimal Meetup Finder</p>
+    <main id="map" aria-label="Map of Islamabad"></main>
+
+    <aside id="panel" class="sheet" aria-label="Controls">
+      <div id="sheetHandle" class="grabber mobile-only" role="button" tabindex="0" aria-label="Drag or tap to resize"><span></span></div>
+
+      <header class="sheet-head">
+        <img src="icon.svg" class="app-icon" alt="" width="40" height="40">
+        <div class="titles">
+          <h1>Jadwal</h1>
+          <p id="status" class="status">Loading roads…</p>
         </div>
-        <button id="panelToggle" class="icon-btn mobile-only" aria-label="Collapse panel">▾</button>
+        <button id="panelToggle" class="circle-btn mobile-only" aria-label="Collapse panel"><svg><use href="#i-chevron"/></svg></button>
       </header>
 
-      <div id="status" class="status">Starting…</div>
+      <div class="search">
+        <svg class="search-icon"><use href="#i-search"/></svg>
+        <input id="search" type="search" placeholder="Search Islamabad" autocomplete="off" enterkeyhint="search">
+        <div id="searchResults" class="search-results" hidden></div>
+      </div>
 
-      <!-- 1. Friends -->
-      <section class="card">
-        <div class="card-head">
-          <h2><span class="step">1</span> Friends</h2>
-          <button id="addFriend" class="btn small">+ Add</button>
+      <!-- Party -->
+      <section class="group">
+        <h2 class="group-title">Party</h2>
+        <div class="list" id="partyIdle">
+          <button class="row action" id="partyStart">
+            <span class="ic tint-blue"><svg><use href="#i-party"/></svg></span>
+            <span class="grow"><b>Start a Party</b><small>Friends join from their own phones</small></span>
+            <svg class="chev"><use href="#i-right"/></svg>
+          </button>
+          <button class="row action" id="partyJoinBtn">
+            <span class="ic tint-indigo"><svg><use href="#i-link"/></svg></span>
+            <span class="grow"><b>Join with a Code</b></span>
+            <svg class="chev"><use href="#i-right"/></svg>
+          </button>
         </div>
-        <p class="hint" id="friendHint">Click the map to drop up to 5 friends — drag pins to adjust.</p>
-        <div class="search">
-          <input id="search" type="search" placeholder="Search sector, street or café (e.g. F-6, G-11)…" autocomplete="off">
-          <div id="searchResults" class="search-results" hidden></div>
+        <div class="list" id="partyLive" hidden>
+          <div class="row">
+            <span class="live-dot"></span>
+            <span class="grow"><b>Party <span id="partyCode" class="mono"></span></b><small id="partyInfo">Waiting for friends…</small></span>
+            <button id="partyShare" class="pill-btn"><svg><use href="#i-share"/></svg>Invite</button>
+          </div>
+          <label class="row">
+            <span class="grow"><b>Share my live location</b><small id="partyLocInfo">Your pin follows your GPS</small></span>
+            <input type="checkbox" class="switch" id="partyGps" checked>
+          </label>
+          <button class="row action destructive" id="partyLeave"><span class="grow"><b>Leave Party</b></span></button>
         </div>
-        <ul id="friends" class="friends"></ul>
       </section>
 
-      <!-- 2. Run -->
-      <section class="card">
-        <div class="card-head"><h2><span class="step">2</span> Find the fairest spot</h2></div>
-        <div class="segmented" role="tablist">
-          <button class="seg" data-mode="sequential">🐢 One by One</button>
-          <button class="seg active" data-mode="simultaneous">⚡ All at Once</button>
-        </div>
-        <div class="row">
-          <button id="run" class="btn primary grow" disabled>▶ Run animation</button>
-          <button id="race" class="btn grow" disabled title="Animate the slow way, then the smart way">🏁 Race both</button>
-        </div>
-        <label class="slider">Animation speed <input id="speed" type="range" min="1" max="10" value="5"></label>
-        <label class="check"><input id="liveRecalc" type="checkbox" checked> Recalculate live when a pin moves</label>
+      <!-- Friends -->
+      <section class="group">
+        <h2 class="group-title">Friends <button id="addFriend" class="text-btn"><svg><use href="#i-plus"/></svg>Add</button></h2>
+        <ul id="friends" class="list friends"></ul>
+        <p class="footnote" id="friendHint">Tap the map to add 2–5 friends.</p>
       </section>
 
-      <!-- 3. Dashboard -->
-      <section class="card">
-        <div class="card-head"><h2><span class="step">3</span> Live dashboard</h2></div>
-        <div class="stats">
-          <div class="stat"><span id="statWork">—</span><label>road segments checked</label></div>
-          <div class="stat"><span id="statSaved">—</span><label>work saved vs One by One</label></div>
-          <div class="stat"><span id="statLongest">—</span><label>longest trip</label></div>
-          <div class="stat"><span id="statTime">—</span><label>compute time</label></div>
+      <button id="race" class="btn-primary" disabled><svg><use href="#i-ping"/></svg><span>Find Meetup Ping</span></button>
+
+      <!-- Result -->
+      <section class="group" id="resultCard" hidden>
+        <h2 class="group-title">Meetup</h2>
+        <div class="list">
+          <div class="row result-head">
+            <span class="ic tint-blue"><svg><use href="#i-ping"/></svg></span>
+            <span class="grow"><b id="meetName">—</b><small id="meetSub">Fairest spot for everyone</small></span>
+            <span class="big" id="statLongest">—</span>
+          </div>
+          <ul id="trips" class="trips"></ul>
+          <button class="row action" id="showPlaces">
+            <span class="ic tint-orange"><svg><use href="#i-cup"/></svg></span>
+            <span class="grow"><b>Places to Meet Nearby</b></span>
+            <svg class="chev"><use href="#i-right"/></svg>
+          </button>
         </div>
-        <div id="compare" class="compare" hidden></div>
-        <ul id="trips" class="trips"></ul>
+        <details class="list details">
+          <summary class="row action"><span class="grow"><b>How it was found</b></span><svg class="chev rot"><use href="#i-chevron"/></svg></summary>
+          <div class="stats">
+            <div class="stat"><span id="statWork">—</span><label>roads checked (all-at-once)</label></div>
+            <div class="stat"><span id="statSaved">—</span><label>less work than one-by-one</label></div>
+            <div class="stat"><span id="statTime">—</span><label>compute time</label></div>
+          </div>
+          <div id="compare" class="compare" hidden></div>
+        </details>
       </section>
 
-      <!-- 4. Road incidents -->
-      <section class="card">
-        <div class="card-head"><h2><span class="step">4</span> Roadblocks &amp; traffic</h2></div>
-        <p class="hint">Pick a tool, then tap a road on the map. Routes and the meetup point update instantly.</p>
-        <div class="tools">
-          <button class="tool" data-tool="block">⛔ Roadblock</button>
-          <button class="tool" data-tool="checkpoint">👮 Police stop</button>
-          <button class="tool" data-tool="jam">🚗 Traffic jam</button>
-          <button class="tool" data-tool="clear">🧽 Clear</button>
+      <!-- Road conditions -->
+      <section class="group">
+        <h2 class="group-title">Road Conditions</h2>
+        <div class="list">
+          <label class="row">
+            <span class="ic tint-orange"><svg><use href="#i-traffic"/></svg></span>
+            <span class="grow"><b>Traffic</b><small id="condSummary">Automatic</small></span>
+            <select id="traffic" class="popup">
+              <option value="auto" selected>Automatic</option>
+              <option value="all">Worst case</option>
+              <option value="off">Ignore</option>
+            </select>
+          </label>
+          <ul id="condList" class="cond-list"></ul>
+          <details class="details">
+            <summary class="row action"><span class="ic tint-red"><svg><use href="#i-warn"/></svg></span>
+              <span class="grow"><b>Report a Problem</b><small>Only if you see something the app doesn't know</small></span><svg class="chev rot"><use href="#i-chevron"/></svg></summary>
+            <div class="tools">
+              <button class="tool" data-tool="block">Road closed</button>
+              <button class="tool" data-tool="checkpoint">Police stop</button>
+              <button class="tool" data-tool="jam">Traffic jam</button>
+              <button class="tool" data-tool="clear">Remove</button>
+            </div>
+            <div class="tool-foot"><span id="hazardCount">No reports.</span><button id="clearHazards" class="text-btn">Clear all</button></div>
+          </details>
         </div>
-        <label class="select">Rush hour
-          <select id="traffic">
-            <option value="off">Off</option>
-            <option value="auto" selected>Auto (8–10 AM, 4–7 PM)</option>
-            <option value="peak">Always on</option>
-          </select>
-        </label>
-        <div class="row"><span id="hazardCount" class="hint">No incidents reported.</span>
-          <button id="clearHazards" class="btn small ghost">Clear all</button></div>
       </section>
 
-      <!-- 5. Venues -->
-      <section class="card">
-        <div class="card-head"><h2><span class="step">5</span> Nearby places</h2></div>
-        <p class="hint" id="venueHint">Find the fair spot first to see cafés and restaurants around it.</p>
-        <label class="slider">Search radius <b id="radiusLabel">—</b>
-          <input id="radius" type="range" min="0" max="100" value="100" disabled></label>
-        <ul id="venues" class="venues"></ul>
-        <button id="backToFair" class="btn small ghost" hidden>↺ Back to fair point</button>
-      </section>
-
-      <!-- 6. Ride -->
-      <section class="card">
-        <div class="card-head"><h2><span class="step">6</span> Ride together</h2></div>
-        <div class="row">
-          <button id="simulate" class="btn grow" disabled>🚘 Simulate group ride</button>
-          <button id="navigate" class="btn grow" disabled>🧭 Navigate me</button>
+      <!-- On the way -->
+      <section class="group">
+        <h2 class="group-title">On the Way</h2>
+        <div class="list">
+          <button class="row action" id="simulate" disabled>
+            <span class="ic tint-green"><svg><use href="#i-steer"/></svg></span><span class="grow"><b>Simulate Group Ride</b></span>
+          </button>
+          <button class="row action" id="navigate" disabled>
+            <span class="ic tint-blue"><svg><use href="#i-nav"/></svg></span><span class="grow"><b>Navigate Me</b></span>
+          </button>
+          <label class="row" id="meWrap" hidden><span class="grow"><b>I am</b></span><select id="me" class="popup"></select></label>
         </div>
-        <label class="select" id="meWrap" hidden>I am
-          <select id="me"></select>
-        </label>
         <ol id="directions" class="directions"></ol>
       </section>
 
+      <!-- Settings -->
+      <section class="group">
+        <h2 class="group-title">Settings</h2>
+        <div class="list">
+          <label class="row"><span class="grow"><b>Show search animation</b><small>Watch both search strategies race</small></span><input type="checkbox" class="switch" id="showAnim" checked></label>
+          <label class="row"><span class="grow"><b>Animation speed</b></span><input id="speed" type="range" min="1" max="10" value="6"></label>
+          <label class="row"><span class="grow"><b>Update while dragging</b></span><input type="checkbox" class="switch" id="liveRecalc" checked></label>
+        </div>
+      </section>
+
       <footer class="foot">
-        <button id="share" class="btn small ghost">🔗 Copy share link</button>
-        <span id="offline" class="pill">offline: checking…</span>
-        <p>Road data © OpenStreetMap contributors (ODbL). Bahria University · ICT · Fall 2026</p>
+        <div class="foot-actions">
+          <button id="install" class="pill-btn" hidden><svg><use href="#i-download"/></svg>Install App</button>
+          <button id="share" class="pill-btn"><svg><use href="#i-share"/></svg>Share Pins</button>
+          <span id="offline" class="pill">Offline: checking…</span>
+        </div>
+        <p>Map data © OpenStreetMap contributors · Bahria University ICT, Fall 2026</p>
       </footer>
     </aside>
 
-    <main id="map" aria-label="Map of Islamabad"></main>
+    <!-- Nearby places: pops up after a meetup point is found -->
+    <div id="suggest" class="suggest" hidden>
+      <div class="suggest-head">
+        <div class="grow"><b>Places to Meet</b><small id="venueHint">Near the fair point</small></div>
+        <button id="suggestClose" class="circle-btn" aria-label="Close"><svg><use href="#i-xmark"/></svg></button>
+      </div>
+      <ul id="venues" class="cards"></ul>
+      <div class="suggest-foot">
+        <label class="radius">Within <b id="radiusLabel">—</b><input id="radius" type="range" min="10" max="100" value="100" disabled></label>
+        <button id="backToFair" class="text-btn" hidden>Back to fair point</button>
+      </div>
+    </div>
+
+    <!-- Party: start / join -->
+    <dialog id="partyDialog" class="dialog">
+      <form method="dialog" id="partyForm">
+        <h3 id="partyDialogTitle">Start a Party</h3>
+        <p class="footnote">Everyone with the link shares their live location for this meetup. Locations pass through the free ntfy.sh relay and expire after 12 hours.</p>
+        <div class="list">
+          <label class="row field" id="codeRow" hidden><span>Code</span><input id="partyCodeInput" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="10 letters"></label>
+          <label class="row field"><span>Your name</span><input id="partyName" maxlength="24" autocomplete="nickname" placeholder="Name"></label>
+        </div>
+        <p class="field-label">How are you getting there?</p>
+        <div class="segmented" id="partyMode">
+          <button type="button" data-mode="car" class="active"><svg><use href="#i-car"/></svg>Car</button>
+          <button type="button" data-mode="bus"><svg><use href="#i-bus"/></svg>Bus</button>
+          <button type="button" data-mode="walk"><svg><use href="#i-walk"/></svg>On foot</button>
+        </div>
+        <div class="dialog-actions">
+          <button value="cancel" class="btn-secondary">Cancel</button>
+          <button value="ok" id="partyGo" class="btn-primary small">Start</button>
+        </div>
+      </form>
+    </dialog>
+
     <div id="toast" class="toast" hidden></div>
     <div id="loading" class="loading"><div class="spinner"></div><p id="loadingText">Loading…</p></div>
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.min.js"></script>
   <script src="js/graph.js"></script>
   <script src="js/algorithms.js"></script>
+  <script src="js/conditions.js"></script>
+  <script src="js/party.js"></script>
+  <script src="js/basemap.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

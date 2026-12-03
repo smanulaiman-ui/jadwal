@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jadwal: phone emulator</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <!-- Dev tool only: previews the app at real phone screen sizes on a PC.
+       Not part of the app (it is not in the service worker's shell). -->
+  <style>
+    :root { --bg: #070a10; --panel: #111723; --line: #243049; --text: #e6ecf5; --muted: #8c99ad; --accent: #22d3ee; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: radial-gradient(circle at 50% 30%, #121a2a, var(--bg) 70%);
+      color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px;
+      background: var(--panel); border-bottom: 1px solid var(--line); }
+    header h1 { font-size: 15px; letter-spacing: 2px; margin: 0 8px 0 0; }
+    header h1 small { color: var(--muted); letter-spacing: 0; font-weight: 400; margin-left: 6px; }
+    select, button { font: inherit; font-size: 13px; color: var(--text); background: #1f2a3f; border: 1px solid #2d3b57;
+      border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+    button:hover { background: #26344e; }
+    button.on { outline: 2px solid var(--accent); }
+    .spacer { flex: 1; }
+    .size { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    #stage { position: absolute; inset: 52px 0 34px; overflow: hidden; }
+    #phone { position: relative; background: #000; border-radius: 46px; padding: 14px;
+      box-shadow: 0 0 0 2px #2b3446, 0 30px 80px rgba(0,0,0,.7), inset 0 0 0 2px #1a1f2b;
+      position: absolute; left: 50%; top: 50%; transform-origin: center; }
+    #phone.landscape .statusbar { display: none; }
+    .statusbar { height: 30px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px;
+      font-size: 13px; font-weight: 600; background: #0b0f17; border-radius: 34px 34px 0 0; position: relative; }
+    .statusbar .notch { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); width: 96px; height: 22px;
+      background: #000; border-radius: 12px; }
+    iframe { display: block; border: 0; background: #0b0f17; }
+    #phone:not(.landscape) iframe { border-radius: 0 0 34px 34px; }
+    #phone.landscape iframe { border-radius: 30px; }
+    .homebar { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: 120px; height: 5px;
+      border-radius: 3px; background: rgba(255,255,255,.55); pointer-events: none; }
+    footer { position: absolute; left: 0; right: 0; bottom: 0; height: 34px; display: flex; align-items: center;
+      justify-content: center; gap: 6px; color: var(--muted); font-size: 12px; }
+    kbd { background: #1f2a3f; border: 1px solid #2d3b57; border-radius: 4px; padding: 1px 5px; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>JADWAL <small>phone emulator</small></h1>
+    <select id="device" aria-label="Device"></select>
+    <button id="rotate" title="Rotate (R)">⟳ Rotate</button>
+    <button id="fit" class="on" title="Scale the phone to fit the window (F)">Fit</button>
+    <button id="reload" title="Reload the app (Ctrl+R reloads this page)">↻ Reload app</button>
+    <button id="reset" title="Open the app with no pins">✕ Clear pins</button>
+    <span class="spacer"></span>
+    <span class="size" id="size"></span>
+    <button id="newwin" title="Open the app alone in a phone-sized window">⧉ Pop out</button>
+  </header>
+
+  <div id="stage">
+    <div id="phone">
+      <div class="statusbar"><span id="clock">9:41</span><span class="notch"></span><span>📶 🔋</span></div>
+      <iframe id="screen" title="Jadwal app" src="index.html" allow="geolocation; clipboard-write; web-share; screen-wake-lock"></iframe>
+      <div class="homebar"></div>
+    </div>
+  </div>
+
+  <footer>
+    For real touch, GPS and offline tests: press <kbd>F12</kbd> then <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> on the app page
+    (Chrome device mode). See README → "Testing on a phone".
+  </footer>
+
+  <script>
+    // CSS-pixel screen sizes of common phones (what the website actually sees)
+    const DEVICES = [
+      ['Pixel 8', 412, 915], ['Samsung Galaxy S23', 360, 780], ['Samsung Galaxy A54', 384, 854],
+      ['iPhone 15', 393, 852], ['iPhone 15 Pro Max', 430, 932], ['iPhone SE', 375, 667],
+      ['Redmi Note 13', 393, 873], ['iPad mini (tablet)', 744, 1133],
+    ];
+    const $ = (id) => document.getElementById(id);
+    const sel = $('device'), phone = $('phone'), frame = $('screen');
+    DEVICES.forEach(([n, w, h], i) => sel.add(new Option(`${n} · ${w}×${h}`, i)));
+    const saved = JSON.parse(localStorage.getItem('jadwal-emu') || '{}');
+    let dev = saved.dev ?? 0, landscape = !!saved.landscape, fit = saved.fit ?? true;
+    sel.value = dev;
+
+    function layout() {
+      const [, w, h] = DEVICES[dev];
+      const W = landscape ? h : w, H = landscape ? w : h - 30;            // 30 px reserved for the status bar
+      frame.style.width = W + 'px'; frame.style.height = H + 'px';
+      phone.classList.toggle('landscape', landscape);
+      $('size').textContent = `${landscape ? h : w} × ${landscape ? w : h} px ${landscape ? 'landscape' : 'portrait'}`;
+      const stage = $('stage').getBoundingClientRect();
+      const pw = phone.offsetWidth, ph = phone.offsetHeight;
+      const s = fit ? Math.min(1, (stage.width - 40) / pw, (stage.height - 30) / ph) : 1;
+      phone.style.transform = `translate(-50%, -50%) scale(${s})`;
+      $('fit').classList.toggle('on', fit);
+      localStorage.setItem('jadwal-emu', JSON.stringify({ dev, landscape, fit }));
+    }
+    sel.onchange = () => { dev = +sel.value; layout(); };
+    $('rotate').onclick = () => { landscape = !landscape; layout(); };
+    $('fit').onclick = () => { fit = !fit; layout(); };
+    $('reload').onclick = () => frame.contentWindow.location.reload();
+    $('reset').onclick = () => { frame.src = 'index.html?' + Date.now(); };
+    $('newwin').onclick = () => {
+      const [, w, h] = DEVICES[dev];
+      window.open('index.html', 'jadwal-phone', `popup,width=${landscape ? h : w},height=${landscape ? w : h}`);
+    };
+    addEventListener('resize', layout);
+    addEventListener('keydown', (e) => {
+      if (e.target !== document.body) return;
+      if (e.key === 'r' || e.key === 'R') $('rotate').click();
+      if (e.key === 'f' || e.key === 'F') $('fit').click();
+    });
+    const tick = () => { const d = new Date(); $('clock').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    tick(); setInterval(tick, 15000);
+    layout();
+  </script>
+</body>
+</html>

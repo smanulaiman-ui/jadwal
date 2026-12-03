@@ -145,7 +145,7 @@ def download(bbox, residential=True):
         else:
             feats = ox.features_from_bbox(n, s, e, w, tags=POI_TAGS)
         for _, row in feats.iterrows():
-            name = row.get("name")
+            name = row.get("name:en") if isinstance(row.get("name:en"), str) and row.get("name:en").strip() else row.get("name")
             if not isinstance(name, str) or not name.strip():
                 continue
             kind = next((row.get(k) for k in ("amenity", "leisure", "shop")
@@ -164,7 +164,7 @@ def download(bbox, residential=True):
         else:
             feats = ox.features_from_bbox(n, s, e, w, tags=tags)
         for _, row in feats.iterrows():
-            name = row.get("name")
+            name = row.get("name:en") if isinstance(row.get("name:en"), str) and row.get("name:en").strip() else row.get("name")
             if isinstance(name, str) and name.strip():
                 c = row.geometry.centroid
                 places.append([name.strip(), round(c.y, 6), round(c.x, 6)])

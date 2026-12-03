@@ -2,14 +2,17 @@
 
 Rules and context for any AI coding agent (Google Antigravity, Claude Code) working in this repo.
 Read this fully before editing. Keep it updated when the architecture changes.
+Deferred work, known gaps and ideas live in **`UNFORGET.md`** (one ledger: check it before starting, and add to it rather than leaving TODOs).
 
 ## What this is
-A static web app (no backend, no build step, no API keys) that finds the **fairest** meetup point
-for 2–5 friends on Islamabad's real road network and **visualises** two graph-search strategies:
+A static web app (no backend of our own, no build step, no API keys) that finds the **fairest** meetup point
+for 2–5 friends on Islamabad's real road network, taking into account **how each friend travels** (car / bus / on foot).
+Friends can drop pins on one device, or join a **party** from their own phones and share live locations.
+It **visualises** two graph-search strategies as a race (the single "Find Meetup Ping" button):
 
-- **One by One** (`sequential` in `js/algorithms.js`): full-city Dijkstra from each friend, then
+- **One-by-one** (`sequential` in `js/algorithms.js`): full-city Dijkstra from each friend, then
   pick the node minimising the *longest* trip.
-- **All at Once** (`simultaneous`): k Dijkstra frontiers in one shared priority queue; the **first
+- **All-at-once** (`simultaneous`): k Dijkstra frontiers in one shared priority queue; the **first
   node settled by all k friends is the exact minimax point**, so the search stops early.
 
 University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & Chasmaan Nadeem.
@@ -18,58 +21,72 @@ University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & 
 ## File map
 | File | Role |
 |---|---|
-| `index.html` | Layout: control panel (6 numbered cards) + map |
-| `css/style.css` | Dark theme, mobile bottom-sheet layout (≤800px) |
-| `js/graph.js` | `RoadGraph` (CSR adjacency, largest strongly-connected component, spatial grid, nearest node/segment), loading order: `data/islamabad_graph.json` → IndexedDB cache → live Overpass download |
-| `js/algorithms.js` | `MinHeap`, `buildCosts` (travel-time weights + hazards + rush hour), `sequential`, `simultaneous`, `toTarget`, `path`, `directions` |
-| `js/app.js` | All UI: Leaflet map, pins, `FloodLayer` canvas animation, dashboard, incidents, venues, ride simulation, GPS navigation, share link, service-worker registration |
-| `sw.js` | Offline: app shell + graph cache, viewed tiles only (max 1500) |
+| `index.html` | iOS-style layout: full-screen map + glass sheet (party, friends, Find Meetup Ping, result, road conditions, on the way, settings), place-suggestion pop-up, party dialog, inline SVG icon set (`#i-*`) |
+| `css/style.css` | Apple dark-mode system colours, materials (blur), inset grouped lists, iOS switch/segmented/pop-up controls; ≤800px = draggable bottom sheet |
+| `js/graph.js` | `RoadGraph` (CSR adjacency, largest strongly-connected component, spatial grid, nearest node/segment), loading order: `data/islamabad_graph.json` → IndexedDB cache → live Overpass download. Prefers `name:en`; graph JSON `version: 2` |
+| `js/algorithms.js` | `MinHeap`, `MODES`, `buildCosts(g, hazards, traffic, mode)`, `sequential` / `simultaneous` / `toTarget` (accept one cost array **or one per friend**, plus per-friend start `offsets`), `path`, `directions` |
+| `js/conditions.js` | Automatic road conditions: known Islamabad/Rawalpindi hotspots with days/hours → hazards on major roads (no user input) |
+| `js/party.js` | Party sync over the free **ntfy.sh** relay (POST to publish, EventSource to listen, 12 h replay). Topic = `jadwal-<10-char code>` |
+| `js/basemap.js` | OpenFreeMap vector tiles via MapLibre GL (in Leaflet), recoloured to an Apple-Maps-like dark palette, English labels; falls back to OSM raster + CSS dark filter |
+| `js/app.js` | All UI: map, pins, `FloodLayer` race animation, per-friend transport, results, conditions, reports, place suggestions, party, ride simulation, GPS navigation, share link, install, wake lock, service worker |
+| `sw.js` | Offline: app shell + libraries + viewed tiles only (max 1500). Bump `VERSION` when the shell file list changes |
+| `manifest.webmanifest`, `icon.svg`, `icons/` | Installable PWA. Logo = white pin + "ping" ripple on a blue→indigo gradient; PNG 192/512, maskable 512, apple-touch-icon 180 |
+| `emulator.html`, `scripts/serve.js`, `start-mobile-test.cmd` | Dev tools: phone-frame emulator, zero-dependency Node server, Windows one-click launcher |
 | `scripts/extract_graph.py` | OSMnx + NetworkX → `data/islamabad_graph.json` |
-| `tests/test_algorithms.js` | `node tests/test_algorithms.js`: proves simultaneous == sequential minimax on 30 random cities |
+| `tests/test_algorithms.js` | `node tests/test_algorithms.js`: simultaneous == sequential minimax on 30 random cities + 20 mixed car/bus/walk cities |
+| `UNFORGET.md` | Deferred-work ledger (rated, tagged by release) |
 
 ## Hard rules (do not break)
-1. **No API keys, no paid services, no build step.** Plain HTML/CSS/JS with classic `<script>` tags; Leaflet 1.9.4 from cdnjs.
-2. **Edge weights are travel time in seconds**: `length / (speed/3.6)`, then hazards:
-   block = `Infinity`; jam = `3× + 120 s`; checkpoint = `1.5× + 420 s`; rush hour multiplies by road class.
-   Change these only in `buildCosts`.
-3. **Fairness = minimax** (minimise the longest trip), with total trip time as tie-break. Never switch to a geometric average/centroid.
-4. **The early stop in `simultaneous` must stay exact.** After any change to the algorithms, run
-   `node tests/test_algorithms.js` and make sure it passes.
+1. **No API keys, no paid services, no build step, no server of our own.** Plain HTML/CSS/JS with classic `<script>` tags.
+   Libraries from CDNs: Leaflet 1.9.4 + MapLibre GL 4.7.1 (cdnjs), maplibre-gl-leaflet 0.0.22 (jsDelivr).
+   Allowed key-less services: OpenStreetMap/Overpass, OpenFreeMap, ntfy.sh. CARTO basemaps now need a key: do not reintroduce them.
+2. **Edge weights are travel time in seconds**, set **only in `buildCosts`**:
+   - car: `length / (speed/3.6)`; bus: main roads (classes 0–4, 7) at min(speed, 20 km/h), side streets walked at 4.8 km/h, start delay 480 s;
+     walk: 4.8 km/h everywhere (motorway ×1.5), ignores traffic.
+   - hazards: block = `Infinity` (everyone); jam = `3× + 120 s`; checkpoint = `1.5× + 420 s`; congestion = `× factor`; security = `× factor + 20 s`.
+   - rush hour multiplies by road class for cars and buses on main roads.
+3. **Fairness = minimax** (minimise the longest trip, start delays included), with total trip time as tie-break. Never switch to a centroid/average.
+4. **The early stop in `simultaneous` must stay exact**, including with per-friend costs and offsets. After any algorithm change run
+   `node tests/test_algorithms.js` and make sure both suites pass.
 5. **Pins snap only to `graph.inMain` nodes** (largest strongly-connected component), so one-way roads can never make a friend unreachable.
 6. **Islamabad bounds**: `DEFAULT_BBOX = [33.47, 72.93, 33.76, 73.22]` (S, W, N, E), which includes Bahria Town & DHA. Reject pins outside `graph.bbox`.
 7. **Venue radius cap** = half the straight-line distance from the *closest* friend to the fair point (minimum 100 m).
-8. **Offline**: the graph must work with no internet after the first load. Do not pre-download tile ranges (OSM/CARTO policy); cache only viewed tiles.
+8. **Offline**: the graph must work with no internet after the first load. Never pre-download tile ranges; cache only viewed tiles. Never cache ntfy.sh.
 9. Graph JSON format (shared by Python and JS):
    `nodes: [lat*1e6, lon*1e6, …]`, `segs: [u, v, length_dm, class, speed_kph, oneway(1=u→v only), nameIdx, …]` (stride 7),
-   plus `names`, `pois: [lat, lon, kind, name]`, `places: [name, lat, lon]`, `bbox`.
+   plus `names`, `pois: [lat, lon, kind, name]`, `places: [name, lat, lon]`, `bbox`, `version`.
    Road class codes: 0 motorway, 1 trunk, 2 primary, 3 secondary, 4 tertiary, 5 unclassified, 6 residential, 7 link.
-10. Friend colours, in order: Gold `#FFC83D`, Pink `#FF4FA3`, Cyan `#22D3EE`, Purple `#A78BFA`, Green `#4ADE80`.
+10. **UI is iOS-style**: Apple dark system colours (bg `#000`, cells `#1C1C1E`, blue `#0A84FF`), SVG line icons from the `#i-*` sprite
+    (no emoji in UI chrome), sentence-case labels, inset grouped lists. Global icon CSS must not touch Leaflet's SVG renderer
+    (`svg:not(.leaflet-zoom-animated)`), or route lines disappear.
+11. **Mobile (≤800px)**: `#panel` is a bottom sheet over a full-screen map; position `data-sheet="peek|half|full"` is set only via `setSheet()`.
+    Inputs ≥16px (iOS zoom), touch targets ≈44px.
+12. Friend colours, in order (iOS system colours): Orange `#FF9F0A`, Pink `#FF375F`, Teal `#64D2FF`, Purple `#BF5AF2`, Green `#30D158`.
+    In a party, colour = join order, identical on every phone. Flood animation uses these at 68% brightness, normal blending (never `lighter`).
+13. **Party**: every phone computes the meetup itself from the same member list (deterministic), so no host is needed.
+    Publish at most every 12 s (`MIN_GAP_MS`); members silent for 3 h expire. Keep the local (pins-on-one-device) mode working without the party.
 
 ## How to run
 ```bash
-python -m http.server 8000      # then open http://localhost:8000
+node scripts/serve.js           # or: python -m http.server 8000; then open http://localhost:8000
+# phone testing: http://localhost:8000/emulator.html, or Chrome F12 → Ctrl+Shift+M (device mode + Sensors for fake GPS)
 node tests/test_algorithms.js   # algorithm correctness
 pip install osmnx && python scripts/extract_graph.py   # real road data -> data/islamabad_graph.json
 ```
 Opening `index.html` as a `file://` URL will NOT work (fetch + service worker need http).
 If `data/islamabad_graph.json` is missing, the app downloads roads from Overpass on first load (~30–90 s) and caches them.
+The party works between browsers on localhost; on real phones it needs **https hosting** (see `UNFORGET.md` U-001).
 
 ## Debugging
-`window.jadwal` exposes `{ state, map, recalc, run }` in the browser console.
-Example: `jadwal.state.g.mainSize`, `jadwal.state.fast.work`, `jadwal.state.slow.work`.
+`window.jadwal` exposes `{ state, map, recalc, run, findPing }` in the browser console.
+Examples: `jadwal.state.g.mainSize`, `jadwal.state.fast.work`, `jadwal.state.party.list()`, `jadwal.state.activeConds`.
 
 ## Status
-Done: map + pins + search, both algorithms + flood animation + race mode, live dashboard + comparison bars,
-live recalculation on drag, roadblocks/police/jams + rush hour, venues with fair radius cap, simulated group ride
-with live ETAs + mid-ride rerouting, real GPS "Navigate me" with off-route rerouting + directions, share link, offline mode, mobile layout.
+Done: iOS-style redesign + vector basemap, single "Find Meetup Ping" race (one-by-one then all-at-once), transport-aware fairness
+(car / bus / on foot), automatic road conditions (time-based hotspots + rush hour) with optional manual reports, nearby-place
+suggestion pop-up, party mode across phones via ntfy.sh, live recalculation, simulated group ride (bus wait included) + GPS navigation,
+share link, offline mode, installable PWA, phone emulator.
 
-## Roadmap (next tasks, in priority order)
-1. **Verify on real data**: run the Python script, then test with friends in F-6, G-11, I-8, Bahria Town. Check one-way roads,
-   Expressway / Srinagar Highway speeds, and that the animation stays smooth (if slow, try `--no-residential`).
-2. **Transport-aware fairness** (in the proposal): per-friend toggle "has ride / no ride".
-   Suggested rule: a no-ride friend gets their travel time weighted ×1.5 for minimax, *or* is paired with the driver whose route
-   passes closest to them (pickup = nearest node on that driver's route; the driver's route becomes driver→pickup→meet).
-   Metrobus stations can come from OSM `public_transport=station` + `route=bus` in the Python script.
-3. **Live group tracking across phones** needs a realtime backend (Firebase Realtime DB or Supabase, free tier).
-   This is the ONLY feature that needs a server. Keep it optional so the static demo still works without it.
-4. Presentation polish: an "Explain" overlay that walks through the algorithm step by step.
+## Roadmap
+See `UNFORGET.md` for the rated list. Top items: https hosting for the party (U-001), verifying hotspots (U-002) and real-data
+testing (U-003) before the demo; carpool pickup (U-004) next.
