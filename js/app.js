@@ -87,6 +87,7 @@
   map.createPane('routes').style.zIndex = 430;
   state.routeLayer = L.layerGroup().addTo(map);
   state.venueLayer = L.layerGroup().addTo(map);
+  state.condLayer = L.layerGroup().addTo(map);
 
   /** Keep results clear of the floating sheet / pop-up when framing the map. */
   function padOpts() {
@@ -511,14 +512,34 @@
     const v = $('traffic').value, act = state.activeConds || [];
     $('condSummary').textContent = v === 'off' ? 'Ignoring traffic'
       : `${act.length ? `${act.length} slow spot${act.length > 1 ? 's' : ''} right now` : 'Main roads look clear'}${isPeak() ? ' · rush hour' : ''}${v === 'all' ? ' (worst case)' : ''}`;
+    drawConditions();
     const ul = $('condList'); ul.innerHTML = '';
     act.slice(0, 6).forEach((h) => {
       const li = document.createElement('li'); li.className = 'cond';
       li.innerHTML = `<span class="grow">${escapeHtml(h.name)}<small>${escapeHtml(h.why)}</small></span>
         <span class="tag ${h.type}">${h.type === 'security' ? 'Checkpoints' : `${h.factor}× slower`}</span>`;
-      li.onclick = () => map.setView([h.lat, h.lon], 15);
+      li.onclick = () => { map.setView([h.lat, h.lon], 15); peekOnMobile(); };
       ul.appendChild(li);
     });
+  }
+  /** Show every active automatic condition on the map: tinted roads + a pulsing badge with details. */
+  let condKey = '';
+  function drawConditions() {
+    const act = state.activeConds || [], key = act.map((h) => h.id).join('|');
+    if (key === condKey) return;
+    condKey = key; state.condLayer.clearLayers();
+    const g = state.g;
+    for (const h of act) {
+      const color = h.type === 'security' ? '#5E5CE6' : '#FF9F0A';
+      const lines = h.segs.map((s) => [[g.lat[g.segU[s]], g.lon[g.segU[s]]], [g.lat[g.segV[s]], g.lon[g.segV[s]]]]);
+      L.polyline(lines, { pane: 'hazards', color, weight: 6, opacity: 0.4, lineCap: 'round', interactive: false }).addTo(state.condLayer);
+      const effect = h.type === 'security' ? 'Police checkpoints: expect stops' : `Usually ${h.factor}× slower now`;
+      L.marker([h.lat, h.lon], { pane: 'hazards', zIndexOffset: 300,
+        icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
+          html: `<div class="cond-pin ${h.type}"><span class="ring"></span>${svg(h.type === 'security' ? 'shield' : 'traffic')}</div>` }) })
+        .bindTooltip(`<b>${escapeHtml(h.name)}</b><br>${escapeHtml(h.why)}<br><small>${effect}</small>`, { direction: 'top', offset: [0, -14] })
+        .addTo(state.condLayer);
+    }
   }
   $('traffic').onchange = () => {
     if (state.shown) recalc({ full: true }); else hazardMap(), renderConditions();
@@ -820,7 +841,7 @@
     state.party = new PartyLib.Party({
       code, me: { name, mode },
       onChange: onPartyChange,
-      onStatus: (s) => { if (s === 'reconnecting') $('partyInfo').textContent = 'Reconnecting…'; else if (s === 'offline') toast('Could not reach the party relay. Check your internet.'); },
+      onStatus: partyStatus,
     });
     history.replaceState(null, '', location.pathname + '#party=' + code);
     $('partyIdle').hidden = true; $('partyLive').hidden = false; $('partyCode').textContent = code;
@@ -828,6 +849,20 @@
     state.party.start();
     if ($('partyGps').checked) startPartyGps();
     setStatus('Party started. Invite friends: the meetup updates every time someone joins.', 'live');
+  }
+  let partyInfoText = '', lastRelayWarn = 0;
+  function setPartyInfo(t) { partyInfoText = t; $('partyInfo').textContent = t; $('partyInfo').style.color = ''; }
+  function partyStatus(s) {
+    const info = $('partyInfo');
+    if (s === 'connected') { info.textContent = partyInfoText || 'Connected'; info.style.color = ''; }
+    else if (s === 'reconnecting' || s === 'retrying') { info.textContent = 'Reconnecting…'; info.style.color = 'var(--orange)'; }
+    else if (s === 'offline') {
+      info.textContent = 'Can\'t reach the party relay · retrying'; info.style.color = 'var(--red)';
+      if (Date.now() - lastRelayWarn > 60000) {
+        lastRelayWarn = Date.now();
+        toast('Can\'t reach the party relay (ntfy.sh). Try mobile data or Wi-Fi, or turn off any ad/content blocker.', 7000);
+      }
+    }
   }
   function startPartyGps() {
     stopPartyGps();
@@ -870,7 +905,7 @@
     state.friends.sort((a, b) => located.findIndex((m) => m.id === a.pid) - located.findIndex((m) => m.id === b.pid));
     renderFriends();
     const waiting = members.length - located.length;
-    $('partyInfo').textContent = `${members.length} in the party${waiting ? ` · ${waiting} waiting for location` : ''}`;
+    setPartyInfo(`${members.length} in the party${waiting ? ` · ${waiting} waiting for location` : ''}`);
     const who = why && (why.joined || why.left) ? members.find((m) => m.id === (why.joined || why.left)) : null;
     if (why && why.joined && who && !who.me) toast(`${who.name} joined the party`);
     if (why && why.left) toast('Someone left the party');

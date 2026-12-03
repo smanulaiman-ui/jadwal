@@ -34,16 +34,43 @@
       this.onChange = opts.onChange || (() => {}); this.onStatus = opts.onStatus || (() => {});
       this.me = { id: deviceId(), name: opts.me.name, mode: opts.me.mode || 'car', lat: null, lon: null };
       this.members = new Map(); this.lastSent = 0; this.pending = null; this.closed = false;
+      this.fails = 0; this.retries = 0;
     }
     start() {
-      this.es = new EventSource(`${BASE}/${this.topic}/sse?since=12h`);
-      this.es.addEventListener('open', () => this.onStatus('connected'));
-      this.es.addEventListener('error', () => { if (!this.closed) this.onStatus('reconnecting'); });
-      this.es.addEventListener('message', (e) => {
+      this.connect();
+      this.beat = setInterval(() => { this.publishNow(); this.expire(); }, HEARTBEAT_MS);
+      // Phones pause or kill connections while the app is in the background (e.g. while sharing the invite
+      // on WhatsApp). When the user comes back, reconnect if needed and re-send our position.
+      this.onWake = () => { if (document.visibilityState === 'visible') this.wake(); };
+      document.addEventListener('visibilitychange', this.onWake);
+      window.addEventListener('online', this.onWake);
+      window.addEventListener('pageshow', this.onWake);
+      this.publishNow();
+    }
+    /** (Re)open the live stream. since=12h replays everything missed while disconnected. */
+    connect() {
+      if (this.closed) return;
+      if (this.es) this.es.close();
+      clearTimeout(this.rc);
+      const es = this.es = new EventSource(`${BASE}/${this.topic}/sse?since=12h`);
+      es.addEventListener('open', () => { this.retries = 0; this.onStatus('connected'); });
+      es.addEventListener('error', () => {
+        if (this.closed || es !== this.es) return;
+        // CONNECTING = the browser retries by itself; CLOSED = it gave up, so we retry with back-off
+        if (es.readyState === 2) {
+          const wait = Math.min(30000, 2000 * 2 ** this.retries++);
+          this.rc = setTimeout(() => this.connect(), wait);
+        }
+        if (document.visibilityState === 'visible') this.onStatus('reconnecting');
+      });
+      es.addEventListener('message', (e) => {
         let outer, m; try { outer = JSON.parse(e.data); m = JSON.parse(outer.message); } catch (err) { return; }
         if (m && m.v === 1) this.receive(m);
       });
-      this.beat = setInterval(() => { this.publishNow(); this.expire(); }, HEARTBEAT_MS);
+    }
+    wake() {
+      if (this.closed) return;
+      if (!this.es || this.es.readyState === 2) this.connect();
       this.publishNow();
     }
     receive(m) {
@@ -78,11 +105,26 @@
       this.lastSent = Date.now();
       const m = { v: 1, k: 'm', id: this.me.id, n: this.me.name, mode: this.me.mode, lat: this.me.lat, lon: this.me.lon, ts: Date.now() };
       this.receive(m);                                         // show myself instantly
-      return fetch(`${BASE}/${this.topic}`, { method: 'POST', body: JSON.stringify(m) })
-        .catch(() => this.onStatus('offline'));
+      return this.post(m);
+    }
+    /** Send one message, retrying quietly; only report a problem if it keeps failing while the app is open. */
+    async post(m, tries = 3) {
+      for (let i = 0; i < tries && !this.closed; i++) {
+        try {
+          const r = await fetch(`${BASE}/${this.topic}`, { method: 'POST', body: JSON.stringify(m), keepalive: true });
+          if (r.ok) { if (this.fails) { this.fails = 0; this.onStatus('connected'); } return true; }
+          if (r.status === 429) await new Promise((res) => setTimeout(res, 6000));   // relay rate limit: back off
+        } catch (e) { /* offline, backgrounded or blocked: retry */ }
+        await new Promise((res) => setTimeout(res, 1500 * (i + 1)));
+      }
+      this.fails++;
+      if (document.visibilityState === 'visible') this.onStatus(this.fails >= 2 ? 'offline' : 'retrying');
+      return false;
     }
     leave() {
-      this.closed = true; clearInterval(this.beat); clearTimeout(this.pending);
+      this.closed = true; clearInterval(this.beat); clearTimeout(this.pending); clearTimeout(this.rc);
+      document.removeEventListener('visibilitychange', this.onWake);
+      window.removeEventListener('online', this.onWake); window.removeEventListener('pageshow', this.onWake);
       if (this.es) this.es.close();
       fetch(`${BASE}/${this.topic}`, { method: 'POST', body: JSON.stringify({ v: 1, k: 'bye', id: this.me.id, ts: Date.now() }) }).catch(() => {});
     }
