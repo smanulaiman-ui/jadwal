@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Jadwal — Islamabad Optimal Meetup Finder</title>
+  <meta name="description" content="Find the fairest meetup point in Islamabad on the real road network, and watch graph search algorithms work.">
+  <meta name="theme-color" content="#0b0f17">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="panel" aria-label="Controls">
+      <header class="brand">
+        <div class="logo">جدول</div>
+        <div>
+          <h1>JADWAL</h1>
+          <p>Islamabad Optimal Meetup Finder</p>
+        </div>
+        <button id="panelToggle" class="icon-btn mobile-only" aria-label="Collapse panel">▾</button>
+      </header>
+
+      <div id="status" class="status">Starting…</div>
+
+      <!-- 1. Friends -->
+      <section class="card">
+        <div class="card-head">
+          <h2><span class="step">1</span> Friends</h2>
+          <button id="addFriend" class="btn small">+ Add</button>
+        </div>
+        <p class="hint" id="friendHint">Click the map to drop up to 5 friends — drag pins to adjust.</p>
+        <div class="search">
+          <input id="search" type="search" placeholder="Search sector, street or café (e.g. F-6, G-11)…" autocomplete="off">
+          <div id="searchResults" class="search-results" hidden></div>
+        </div>
+        <ul id="friends" class="friends"></ul>
+      </section>
+
+      <!-- 2. Run -->
+      <section class="card">
+        <div class="card-head"><h2><span class="step">2</span> Find the fairest spot</h2></div>
+        <div class="segmented" role="tablist">
+          <button class="seg" data-mode="sequential">🐢 One by One</button>
+          <button class="seg active" data-mode="simultaneous">⚡ All at Once</button>
+        </div>
+        <div class="row">
+          <button id="run" class="btn primary grow" disabled>▶ Run animation</button>
+          <button id="race" class="btn grow" disabled title="Animate the slow way, then the smart way">🏁 Race both</button>
+        </div>
+        <label class="slider">Animation speed <input id="speed" type="range" min="1" max="10" value="5"></label>
+        <label class="check"><input id="liveRecalc" type="checkbox" checked> Recalculate live when a pin moves</label>
+      </section>
+
+      <!-- 3. Dashboard -->
+      <section class="card">
+        <div class="card-head"><h2><span class="step">3</span> Live dashboard</h2></div>
+        <div class="stats">
+          <div class="stat"><span id="statWork">—</span><label>road segments checked</label></div>
+          <div class="stat"><span id="statSaved">—</span><label>work saved vs One by One</label></div>
+          <div class="stat"><span id="statLongest">—</span><label>longest trip</label></div>
+          <div class="stat"><span id="statTime">—</span><label>compute time</label></div>
+        </div>
+        <div id="compare" class="compare" hidden></div>
+        <ul id="trips" class="trips"></ul>
+      </section>
+
+      <!-- 4. Road incidents -->
+      <section class="card">
+        <div class="card-head"><h2><span class="step">4</span> Roadblocks &amp; traffic</h2></div>
+        <p class="hint">Pick a tool, then tap a road on the map. Routes and the meetup point update instantly.</p>
+        <div class="tools">
+          <button class="tool" data-tool="block">⛔ Roadblock</button>
+          <button class="tool" data-tool="checkpoint">👮 Police stop</button>
+          <button class="tool" data-tool="jam">🚗 Traffic jam</button>
+          <button class="tool" data-tool="clear">🧽 Clear</button>
+        </div>
+        <label class="select">Rush hour
+          <select id="traffic">
+            <option value="off">Off</option>
+            <option value="auto" selected>Auto (8–10 AM, 4–7 PM)</option>
+            <option value="peak">Always on</option>
+          </select>
+        </label>
+        <div class="row"><span id="hazardCount" class="hint">No incidents reported.</span>
+          <button id="clearHazards" class="btn small ghost">Clear all</button></div>
+      </section>
+
+      <!-- 5. Venues -->
+      <section class="card">
+        <div class="card-head"><h2><span class="step">5</span> Nearby places</h2></div>
+        <p class="hint" id="venueHint">Find the fair spot first to see cafés and restaurants around it.</p>
+        <label class="slider">Search radius <b id="radiusLabel">—</b>
+          <input id="radius" type="range" min="0" max="100" value="100" disabled></label>
+        <ul id="venues" class="venues"></ul>
+        <button id="backToFair" class="btn small ghost" hidden>↺ Back to fair point</button>
+      </section>
+
+      <!-- 6. Ride -->
+      <section class="card">
+        <div class="card-head"><h2><span class="step">6</span> Ride together</h2></div>
+        <div class="row">
+          <button id="simulate" class="btn grow" disabled>🚘 Simulate group ride</button>
+          <button id="navigate" class="btn grow" disabled>🧭 Navigate me</button>
+        </div>
+        <label class="select" id="meWrap" hidden>I am
+          <select id="me"></select>
+        </label>
+        <ol id="directions" class="directions"></ol>
+      </section>
+
+      <footer class="foot">
+        <button id="share" class="btn small ghost">🔗 Copy share link</button>
+        <span id="offline" class="pill">offline: checking…</span>
+        <p>Road data © OpenStreetMap contributors (ODbL). Bahria University · ICT · Fall 2026</p>
+      </footer>
+    </aside>
+
+    <main id="map" aria-label="Map of Islamabad"></main>
+    <div id="toast" class="toast" hidden></div>
+    <div id="loading" class="loading"><div class="spinner"></div><p id="loadingText">Loading…</p></div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="js/graph.js"></script>
+  <script src="js/algorithms.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
