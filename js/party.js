@@ -1,6 +1,8 @@
 /* Jadwal - Party: friends join from their own phones and share live locations.
  *
- * Transport: ntfy.sh, a free public pub/sub relay (no account, no API key, CORS enabled).
+ * Transport: two free public relays at once, so one being unreachable does not stop the party:
+ * ntfy.sh (below) and HiveMQ's MQTT broker (js/relay.js). Whichever copy arrives first counts.
+ * ntfy.sh is a pub/sub relay (no account, no API key, CORS enabled).
  *   publish  = POST https://ntfy.sh/<topic>         body = one JSON message
  *   listen   = EventSource https://ntfy.sh/<topic>/sse?since=12h   (replays the last 12 h, then live)
  * The topic name comes from a random 4-letter code, short enough to say aloud (so it can be guessed: U-016).
@@ -22,6 +24,7 @@
   const MIN_GAP_MS = 12000;            // at most one location update per 12 s (relay rate limits)
   const HEARTBEAT_MS = 90000;
   const TRIP_GAP_MS = 30000;           // during navigation: spare the daily message allowance
+  const GRACE_MS = 12000;              // say "reconnecting" only if still cut off after this long
 
   function randomText(abc, length) {
     const b = new Uint8Array(length);
@@ -49,9 +52,22 @@
       this.echo = 0;                                            // when my own message last came back from the relay
       this.members = new Map(); this.lastSent = 0; this.pending = null; this.closed = false;
       this.fails = 0; this.retries = 0;
+      this.byes = new Map(); this.heard = new Set(); this.latest = null; this.grace = null;
+      const Link = root.JadwalRelay && root.JadwalRelay.Link;
+      this.link = Link && Link.supported() ? new Link({
+        code: opts.code, id: this.me.id,
+        latest: () => this.latest,
+        onState: () => this.health(),
+        // a kept message was sent earlier: its own time says when the phone was last heard from
+        onMessage: (m, kept) => {
+          const seen = kept ? Math.min(Date.now(), +m.ts || 0) : Date.now();
+          if (Date.now() - seen < 12 * 3600 * 1000) this.incoming(m, seen);
+        },
+      }) : null;
     }
     start() {
       this.connect();
+      if (this.link) this.link.connect();
       this.beat = setInterval(() => { this.publishNow(); this.expire(); }, HEARTBEAT_MS);
       // Phones pause or kill connections while the app is in the background (e.g. while sharing the invite
       // on WhatsApp). When the user comes back, reconnect if needed and re-send our position.
@@ -67,7 +83,7 @@
       if (this.es) this.es.close();
       clearTimeout(this.rc);
       const es = this.es = new EventSource(`${BASE}/${this.topic}/sse?since=12h`);
-      es.addEventListener('open', () => { this.retries = 0; this.onStatus('connected'); });
+      es.addEventListener('open', () => { this.retries = 0; this.health(); });
       es.addEventListener('error', () => {
         if (this.closed || es !== this.es) return;
         // CONNECTING = the browser retries by itself; CLOSED = it gave up, so we retry with back-off
@@ -75,27 +91,53 @@
           const wait = Math.min(30000, 2000 * 2 ** this.retries++);
           this.rc = setTimeout(() => this.connect(), wait);
         }
-        if (document.visibilityState === 'visible') this.onStatus('reconnecting');
+        this.health();
       });
       es.addEventListener('message', (e) => {
         let outer, m; try { outer = JSON.parse(e.data); m = JSON.parse(outer.message); } catch (err) { return; }
         // outer.time is the relay's clock: it tells how recently someone was really heard from, even in a replay
-        if (!m || m.v !== 1) return;
-        const seen = outer.time ? Math.min(Date.now(), outer.time * 1000) : Date.now();
-        if (m.id === this.me.id) this.echo = Math.max(this.echo, seen);
-        this.receive(m, seen);
+        this.incoming(m, outer.time ? Math.min(Date.now(), outer.time * 1000) : Date.now());
       });
     }
+    /** A message from either relay. The second copy of a location message is ignored. */
+    incoming(m, seen) {
+      if (this.closed || !m || m.v !== 1) return;
+      if (m.id === this.me.id) this.echo = Math.max(this.echo, seen);
+      if (m.k !== 'bye') {
+        const key = m.id + '|' + m.ts;
+        if (this.heard.has(key)) return;
+        this.heard.add(key);
+      }
+      this.receive(m, seen);
+    }
+    /** Is at least one relay open? */
+    online() { return (!!this.es && this.es.readyState === 1) || (!!this.link && this.link.up); }
+    health() {
+      if (this.closed) return;
+      if (this.online()) { clearTimeout(this.grace); this.grace = null; this.onStatus('connected'); return; }
+      if (this.grace) return;
+      this.grace = setTimeout(() => {
+        this.grace = null;
+        if (!this.closed && !this.online() && document.visibilityState === 'visible') this.onStatus('reconnecting');
+      }, GRACE_MS);
+    }
     /** Can this phone really hear the party right now? A cut-off phone must not act for everyone. */
-    connected() { return !!this.es && this.es.readyState !== 2 && Date.now() - this.echo < Trip.RULES.offlineMs; }
+    connected() {
+      const open = (!!this.es && this.es.readyState !== 2) || (!!this.link && this.link.up);
+      return open && Date.now() - this.echo < Trip.RULES.offlineMs;
+    }
     wake() {
       if (this.closed) return;
+      clearTimeout(this.grace); this.grace = null;
       this.connect();     // a suspended phone's stream can look open but be dead: reopen and replay what was missed
+      if (this.link) this.link.connect();
       this.publishNow();
     }
     receive(m, seen = Date.now()) {
       if (typeof m.id !== 'string') return;
+      if (m.k !== 'bye' && this.byes.get(m.id) >= m.ts) return;      // older than their goodbye
       if (m.k === 'bye') {
+        if (m.id !== this.me.id) this.byes.set(m.id, Math.max(+m.ts || 0, this.byes.get(m.id) || 0));
         const old = this.members.get(m.id);
         if (m.id === this.me.id || (old && old.ts > m.ts)) return;
         if (this.members.delete(m.id)) {
@@ -165,6 +207,8 @@
         ready: me.ready || undefined, move: me.move || undefined, pick: me.pick || undefined,
         votes: Object.keys(me.votes).length ? me.votes : undefined, tr: this.trip.rev ? this.trip : undefined };
       this.receive(m);                                         // show myself instantly
+      this.latest = m;
+      if (this.link) this.link.send(m);
       return this.post(m);
     }
     /** Send one message, retrying quietly; only report a problem if it keeps failing while the app is open. */
@@ -173,21 +217,25 @@
         try {
           const r = await fetch(`${BASE}/${this.topic}`, { method: 'POST', body: JSON.stringify(m), keepalive: true });
           if (r.ok) { if (this.fails) { this.fails = 0; this.onStatus('connected'); } return true; }
+          if (this.link && this.link.up) return false;                            // the other relay has it
           if (r.status === 429) await new Promise((res) => setTimeout(res, 6000));   // relay rate limit: back off
-        } catch (e) { /* offline, backgrounded or blocked: retry */ }
+        } catch (e) { if (this.link && this.link.up) return false; /* else offline or blocked: retry */ }
         await new Promise((res) => setTimeout(res, 1500 * (i + 1)));
       }
+      if (this.link && this.link.up) return false;
       this.fails++;
       if (document.visibilityState === 'visible') this.onStatus(this.fails >= 2 ? 'offline' : 'retrying');
       return false;
     }
     leave() {
-      this.closed = true; clearInterval(this.beat); clearTimeout(this.pending); clearTimeout(this.rc);
+      this.closed = true; clearInterval(this.beat); clearTimeout(this.pending); clearTimeout(this.rc); clearTimeout(this.grace);
+      const bye = { v: 1, k: 'bye', id: this.me.id, ts: Date.now() };
+      if (this.link) this.link.close(bye);
       document.removeEventListener('visibilitychange', this.onWake);
       window.removeEventListener('online', this.onWake); window.removeEventListener('pageshow', this.onWake);
       if (this.es) this.es.close();
       fetch(`${BASE}/${this.topic}`, { method: 'POST', keepalive: true,
-        body: JSON.stringify({ v: 1, k: 'bye', id: this.me.id, ts: Date.now() }) }).catch(() => {});
+        body: JSON.stringify(bye) }).catch(() => {});
     }
   }
 

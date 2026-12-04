@@ -28,7 +28,8 @@ University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & 
 | `js/conditions.js` | Automatic road conditions: known Islamabad/Rawalpindi hotspots with days/hours → hazards on major roads (no user input) |
 | `js/trip.js` | Pure trip rules: ready-up + 2:30 majority countdown, relocation approvals, 5 min rejoin window, offline members, leader hand-over, drift trigger, state merge |
 | `js/tripui.js` | Trip screens: ready-up card, question prompts, leader remove / end trip, turn banner + follow camera |
-| `js/party.js` | Party sync over the free **ntfy.sh** relay (POST to publish, EventSource to listen, 12 h replay). Topic = `jadwal-<4-letter code>` |
+| `js/party.js` | Party sync over **two** free relays at once: **ntfy.sh** (POST to publish, EventSource to listen, 12 h replay, topic = `jadwal-<4-letter code>`) and `js/relay.js` |
+| `js/relay.js` | Backup relay: HiveMQ public MQTT broker over wss. AES-GCM encrypted, topic and key derived from the code (PBKDF2), one retained message per phone (12 h expiry) |
 | `js/basemap.js` | OpenFreeMap vector tiles via MapLibre GL (in Leaflet), recoloured to an Apple-Maps-like dark palette, English labels; falls back to OSM raster + CSS dark filter |
 | `js/app.js` | All UI: map, pins, `FloodLayer` race animation, per-friend transport, results, conditions, reports, place suggestions, party, ride simulation, GPS navigation, share link, install, wake lock, service worker |
 | `sw.js` | Offline: app shell + libraries + viewed tiles only (max 1500). Bump `VERSION` when the shell file list changes |
@@ -42,7 +43,7 @@ University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & 
 ## Hard rules (do not break)
 1. **No API keys, no paid services, no build step, no server of our own.** Plain HTML/CSS/JS with classic `<script>` tags.
    Libraries from CDNs: Leaflet 1.9.4 + MapLibre GL 4.7.1 (cdnjs), maplibre-gl-leaflet 0.0.22 (jsDelivr).
-   Allowed key-less services: OpenStreetMap/Overpass, OpenFreeMap, ntfy.sh. CARTO basemaps now need a key: do not reintroduce them.
+   Allowed key-less services: OpenStreetMap/Overpass, OpenFreeMap, ntfy.sh, broker.hivemq.com (encrypted messages only). CARTO basemaps now need a key: do not reintroduce them.
 2. **Edge weights are travel time in seconds**, set **only in `buildCosts`**:
    - moto (shown as "Bike"): speed capped at 60 km/h, motorways ×8 (barred), jams `2× + 60 s`, half of a hotspot's and 40% of rush hour's slowdown.
    - car: `length / (speed/3.6)`; bus: main roads (classes 0–4, 7) at min(speed, 20 km/h), side streets walked at 4.8 km/h, start delay 480 s;
@@ -55,7 +56,7 @@ University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & 
 5. **Pins snap only to `graph.inMain` nodes** (largest strongly-connected component), so one-way roads can never make a friend unreachable.
 6. **Islamabad bounds**: `DEFAULT_BBOX = [33.47, 72.93, 33.76, 73.22]` (S, W, N, E), which includes Bahria Town & DHA. Reject pins outside `graph.bbox`.
 7. **Venue radius cap** = half the straight-line distance from the *closest* friend to the fair point (minimum 100 m).
-8. **Offline**: the graph must work with no internet after the first load. Never pre-download tile ranges; cache only viewed tiles. Never cache ntfy.sh.
+8. **Offline**: the graph must work with no internet after the first load. Never pre-download tile ranges; cache only viewed tiles. Never cache the party relays.
 9. Graph JSON format (shared by Python and JS):
    `nodes: [lat*1e6, lon*1e6, …]`, `segs: [u, v, length_dm, class, speed_kph, oneway(1=u→v only), nameIdx, …]` (stride 7),
    plus `names`, `pois: [lat, lon, kind, name]`, `places: [name, lat, lon]`, `bbox`, `version`.
@@ -96,7 +97,7 @@ Examples: `jadwal.state.g.mainSize`, `jadwal.state.fast.work`, `jadwal.state.par
 ## Status
 Done: iOS-style redesign + vector basemap, single "Find Meetup Ping" race (one-by-one then all-at-once), transport-aware fairness
 (car / bus / on foot), automatic road conditions (time-based hotspots + rush hour) with optional manual reports, nearby-place
-suggestion pop-up, party mode across phones via ntfy.sh, live recalculation, simulated group ride (bus wait included) + GPS navigation,
+suggestion pop-up, party mode across phones via ntfy.sh with a HiveMQ backup, live recalculation, simulated group ride (bus wait included) + GPS navigation,
 share link, offline mode, installable PWA, phone emulator.
 
 ## Roadmap

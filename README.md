@@ -34,7 +34,7 @@ on the real road network, and watch why the smart algorithm does far less work t
 ## Features
 - 📍 Drop and drag pins anywhere in Islamabad (incl. Bahria Town & DHA); search sectors, streets and cafés
 - 👥 **Party mode**: friends join with a link from their own phones and share live locations; the meetup point recalculates
-  every time someone joins or moves (free ntfy.sh relay, no account, no key)
+  every time someone joins or moves (free ntfy.sh and HiveMQ relays, no account, no key)
 - 🚗🚌🚶 **Considerate routing**: each friend travels by car, motorbike, bus (incl. ~8 min wait, walking to the main road) or on foot,
   and the fair point accounts for it
 - 🏁 **Find Meetup Ping** races the two searches on the map: *one-by-one* (each friend's whole-city search, shown one at a time)
@@ -107,7 +107,8 @@ index.html, css/, js/        the web app (no build step, no API keys)
 js/graph.js                  road graph, connectivity, nearest-road lookup, data loading
 js/algorithms.js             priority queue + both searches (per-friend transport) + routes + directions
 js/conditions.js             automatic road conditions (time-based hotspots)
-js/party.js                  party mode: live locations between phones via ntfy.sh
+js/relay.js                  backup party relay: encrypted messages over HiveMQ
+js/party.js                  party mode: live locations between phones via ntfy.sh + the backup
 js/basemap.js                vector map (OpenFreeMap + MapLibre) with raster fallback
 js/app.js                    map UI, race animation, results, conditions, places, party, ride, navigation
 sw.js                        offline support
@@ -122,4 +123,4 @@ UNFORGET.md                  deferred work, rated and tagged by release
 ```
 
 Road data © OpenStreetMap contributors (ODbL). Map © OpenFreeMap / OpenMapTiles / OpenStreetMap contributors.
-Party messages are relayed by ntfy.sh (public, free; party codes are 4 random letters, so they can be guessed; messages expire after 12 hours).
+Party messages are relayed by ntfy.sh and, as a backup, HiveMQ's public MQTT broker (both free). HiveMQ messages are encrypted. Party codes are 4 random letters, so they can be guessed; messages expire after 12 hours.

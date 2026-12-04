@@ -255,7 +255,7 @@
     <dialog id="partyDialog" class="dialog">
       <form method="dialog" id="partyForm">
         <h3 id="partyDialogTitle">Start a Party</h3>
-        <p class="footnote">Everyone with the link shares their live location for this meetup. Locations pass through the free ntfy.sh relay and expire after 12 hours.</p>
+        <p class="footnote">Everyone with the link shares their live location for this meetup. Locations pass through the free ntfy.sh and HiveMQ relays and expire after 12 hours.</p>
         <div class="list">
           <label class="row field" id="codeRow" hidden><span>Code</span><input id="partyCodeInput" maxlength="4" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="4 letters"></label>
           <label class="row field"><span>Your name</span><input id="partyName" maxlength="24" autocomplete="nickname" placeholder="Name"></label>
@@ -285,6 +285,7 @@
   <script src="js/algorithms.js"></script>
   <script src="js/conditions.js"></script>
   <script src="js/trip.js"></script>
+  <script src="js/relay.js"></script>
   <script src="js/party.js"></script>
   <script src="js/basemap.js"></script>
   <script src="js/tripui.js"></script>

@@ -1,10 +1,10 @@
 /* Jadwal service worker - offline map & pathfinding.
  * App shell + Leaflet + road graph: cache-first (works with no internet after the first visit).
  * Map tiles (OpenFreeMap vector / OSM raster fallback): only tiles you have already viewed are kept
- * (no bulk pre-downloading, per tile-server policies). The party relay (ntfy.sh) is never cached. */
-const VERSION = 'jadwal-v4';
+ * (no bulk pre-downloading, per tile-server policies). The party relays are never cached. */
+const VERSION = 'jadwal-v6';
 const SHELL = [
-  './', 'index.html', 'css/style.css', 'js/graph.js', 'js/algorithms.js', 'js/conditions.js', 'js/trip.js', 'js/party.js',
+  './', 'index.html', 'css/style.css', 'js/graph.js', 'js/algorithms.js', 'js/conditions.js', 'js/trip.js', 'js/relay.js', 'js/party.js',
   'js/basemap.js', 'js/tripui.js', 'js/app.js',
   'manifest.webmanifest', 'icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
@@ -17,7 +17,7 @@ const SHELL = [
 const TILE_CACHE = 'jadwal-tiles-v2', MAX_TILES = 1500;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => null))))
+  e.waitUntil(caches.open(VERSION).then((c) => Promise.all(SHELL.map((u) => c.add(new Request(u, { cache: 'no-cache' })).catch(() => null))))
     .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
@@ -50,7 +50,8 @@ self.addEventListener('fetch', (e) => {
   }
   // road graph & app files: network first when online (to get updates), cache as fallback
   if (url.origin === location.origin || url.host === 'cdnjs.cloudflare.com' || url.host === 'cdn.jsdelivr.net') {
-    e.respondWith(fetch(req).then((res) => {
+    // no-cache: ask the server every time, so a phone never mixes new and old app files
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true })));

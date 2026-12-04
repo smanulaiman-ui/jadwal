@@ -18,6 +18,7 @@ Release: the release/milestone tag it must land in, or `backlog`. `demo` = the l
 | U-014 | 2026-12-05 | plan | Trip does not end by itself when everyone has arrived; only the leader can end it | js/tripui.js | L | L | L | S | backlog |
 | U-015 | 2026-12-05 | audit | Confirm choices made while building: leader who presses Leave hands over after 5 min; leader's chosen place becomes the spot; a relocation goes to the fair point | js/trip.js, js/tripui.js | M | L | L | S | demo |
 | U-016 | 2026-12-05 | audit | 4-letter party codes (about 280,000) can be guessed on the public relay, exposing live locations; lengthen before real-world use | js/party.js newCode | L | L | M | S | backlog |
+| U-018 | 2026-12-05 | audit | Two relays: test on real phones (leave and return to the app, one relay blocked). Phones that each reach only a different relay cannot see each other | js/relay.js, js/party.js | H | L | H | S | demo |
 
 - U-002: hotspot centres are approximate (Faizabad, Zero Point, Peshawar Mor, Khanna Pul, Koral, Committee Chowk, Blue Area, Faisal Mosque on Fridays, Red Zone, Serena). There is no free, key-less live-traffic feed, so these stand in for one.
 
@@ -29,3 +30,4 @@ Release: the release/milestone tag it must land in, or `backlog`. `demo` = the l
 | U-001 | 2026-12-03 | Free https hosting so the party works on real phones | Repo made public, GitHub Pages: https://smanulaiman-ui.github.io/jadwal/ ; road data bundled so first load needs no Overpass. Can go back to private Pages once GitHub Student Pro is approved |
 | — | 2026-12-03 | Party mode: friends join by code, live locations, reroute on join | js/party.js via the ntfy.sh relay; tested with two separate browsers |
 | — | 2026-12-03 | Transport-aware fairness (car / bus / on foot) | per-friend costs + start delays in algorithms.js; 20 mixed-mode test cities pass |
+| U-017 | 2026-12-05 | Delete relay-test.html once the party relay is chosen | Deleted: both relays are now used |
