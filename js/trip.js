@@ -13,9 +13,8 @@
     countdownMs: 150000,      // majority ready: start after 2 min 30 s
     rejoinMs: 300000,         // a member who left has 5 min to come back
     offlineMs: 180000,        // nothing received for 3 min = offline (heartbeat is 90 s)
-    minDriftBase: 500,        // metres
-    driftFactor: 2,
-    driftHits: 2,             // location updates in a row
+    driftMetres: 5000,        // this much farther from the spot than the closest approach
+    driftHits: 2,             // GPS location updates in a row (a pin moved by hand counts at once)
     electionStepMs: 8000,     // stagger so normally only one phone performs a shared action
   };
 
@@ -101,16 +100,14 @@
     return Math.max(0, order.findIndex((m) => m.id === myId)) * RULES.electionStepMs;
   }
 
-  /** Drift: road distance grows by more than 2 x base above the closest approach, twice in a row. */
-  const driftTracker = (nearestFriendMetres) => ({
-    base: Math.max(RULES.minDriftBase, isFinite(nearestFriendMetres) ? nearestFriendMetres : 0), best: Infinity, hits: 0,
-  });
-  function stepDrift(t, metres) {
+  /** Drift: road distance to the spot grows more than driftMetres above the closest approach. */
+  const driftTracker = () => ({ best: Infinity, hits: 0 });
+  function stepDrift(t, metres, byHand = false) {
     if (!isFinite(metres)) return false;
     t.best = Math.min(t.best, metres);
-    t.hits = metres - t.best > RULES.driftFactor * t.base ? t.hits + 1 : 0;
-    if (t.hits < RULES.driftHits) return false;
-    t.hits = 0; t.best = metres;                   // ask again only after a further 2 x base
+    t.hits = metres - t.best > RULES.driftMetres ? t.hits + 1 : 0;
+    if (t.hits < (byHand ? 1 : RULES.driftHits)) return false;
+    t.hits = 0; t.best = metres;                   // ask again only after a further driftMetres
     return true;
   }
 

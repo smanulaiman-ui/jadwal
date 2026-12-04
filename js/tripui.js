@@ -286,12 +286,9 @@
         const moved = !u.lastPos || haversine(u.lastPos[0], u.lastPos[1], me.lat, me.lon) > 40;
         const metres = ctx.roadMetres(me.id);
         if (moved && isFinite(metres)) {
-          if (!u.drift) {
-            const near = Math.min(...P().list().filter((m) => !m.me && m.lat != null).map((m) => haversine(me.lat, me.lon, m.lat, m.lon)));
-            u.drift = T.driftTracker(near);
-          }
+          if (!u.drift) u.drift = T.driftTracker();
           u.lastPos = [me.lat, me.lon];
-          if (T.stepDrift(u.drift, metres) && !P().me.move) { u.driftAsk = true; if (navigator.vibrate) navigator.vibrate(200); }
+          if (T.stepDrift(u.drift, metres, !!ctx.byHand && ctx.byHand()) && !P().me.move) { u.driftAsk = true; if (navigator.vibrate) navigator.vibrate(200); }
           follow(false);
         }
       }

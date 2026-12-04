@@ -836,6 +836,7 @@
   }
   const tripUI = window.JadwalTripUI.create({
     state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres,
+    byHand: () => !$('partyGps').checked,
     haversine: GraphLib.haversine, directions: (r) => A.directions(state.g, r),
     colour: (i) => COLORS[i % COLORS.length].hex,
     myRoute: () => (myIndex() >= 0 && state.target >= 0 ? state.routes[myIndex()] : null),
