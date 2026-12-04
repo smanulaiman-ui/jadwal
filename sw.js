@@ -2,10 +2,10 @@
  * App shell + Leaflet + road graph: cache-first (works with no internet after the first visit).
  * Map tiles (OpenFreeMap vector / OSM raster fallback): only tiles you have already viewed are kept
  * (no bulk pre-downloading, per tile-server policies). The party relay (ntfy.sh) is never cached. */
-const VERSION = 'jadwal-v3';
+const VERSION = 'jadwal-v4';
 const SHELL = [
-  './', 'index.html', 'css/style.css', 'js/graph.js', 'js/algorithms.js', 'js/conditions.js', 'js/party.js',
-  'js/basemap.js', 'js/app.js',
+  './', 'index.html', 'css/style.css', 'js/graph.js', 'js/algorithms.js', 'js/conditions.js', 'js/trip.js', 'js/party.js',
+  'js/basemap.js', 'js/tripui.js', 'js/app.js',
   'manifest.webmanifest', 'icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',

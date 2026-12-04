@@ -6,7 +6,7 @@ Deferred work, known gaps and ideas live in **`UNFORGET.md`** (one ledger: check
 
 ## What this is
 A static web app (no backend of our own, no build step, no API keys) that finds the **fairest** meetup point
-for 2–5 friends on Islamabad's real road network, taking into account **how each friend travels** (car / bus / on foot).
+for 2–5 friends on Islamabad's real road network, taking into account **how each friend travels** (car / motorbike / bus / on foot).
 Friends can drop pins on one device, or join a **party** from their own phones and share live locations.
 It **visualises** two graph-search strategies as a race (the single "Find Meetup Ping" button):
 
@@ -26,6 +26,8 @@ University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & 
 | `js/graph.js` | `RoadGraph` (CSR adjacency, largest strongly-connected component, spatial grid, nearest node/segment), loading order: `data/islamabad_graph.json` → IndexedDB cache → live Overpass download. Prefers `name:en`; graph JSON `version: 2` |
 | `js/algorithms.js` | `MinHeap`, `MODES`, `buildCosts(g, hazards, traffic, mode)`, `sequential` / `simultaneous` / `toTarget` (accept one cost array **or one per friend**, plus per-friend start `offsets`), `path`, `directions` |
 | `js/conditions.js` | Automatic road conditions: known Islamabad/Rawalpindi hotspots with days/hours → hazards on major roads (no user input) |
+| `js/trip.js` | Pure trip rules: ready-up + 2:30 majority countdown, relocation approvals, 5 min rejoin window, offline members, leader hand-over, drift trigger, state merge |
+| `js/tripui.js` | Trip screens: ready-up card, question prompts, leader remove / end trip, turn banner + follow camera |
 | `js/party.js` | Party sync over the free **ntfy.sh** relay (POST to publish, EventSource to listen, 12 h replay). Topic = `jadwal-<10-char code>` |
 | `js/basemap.js` | OpenFreeMap vector tiles via MapLibre GL (in Leaflet), recoloured to an Apple-Maps-like dark palette, English labels; falls back to OSM raster + CSS dark filter |
 | `js/app.js` | All UI: map, pins, `FloodLayer` race animation, per-friend transport, results, conditions, reports, place suggestions, party, ride simulation, GPS navigation, share link, install, wake lock, service worker |
@@ -34,6 +36,7 @@ University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & 
 | `emulator.html`, `scripts/serve.js`, `start-mobile-test.cmd` | Dev tools: phone-frame emulator, zero-dependency Node server, Windows one-click launcher |
 | `scripts/extract_graph.py` | OSMnx + NetworkX → `data/islamabad_graph.json` |
 | `tests/test_algorithms.js` | `node tests/test_algorithms.js`: simultaneous == sequential minimax on 30 random cities + 20 mixed car/bus/walk cities |
+| `tests/test_trip.js`, `tests/test_party_flow.js` | `node` them: trip rules; three simulated phones with a fake relay and clock (no browser) |
 | `UNFORGET.md` | Deferred-work ledger (rated, tagged by release) |
 
 ## Hard rules (do not break)
@@ -41,6 +44,7 @@ University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & 
    Libraries from CDNs: Leaflet 1.9.4 + MapLibre GL 4.7.1 (cdnjs), maplibre-gl-leaflet 0.0.22 (jsDelivr).
    Allowed key-less services: OpenStreetMap/Overpass, OpenFreeMap, ntfy.sh. CARTO basemaps now need a key: do not reintroduce them.
 2. **Edge weights are travel time in seconds**, set **only in `buildCosts`**:
+   - moto (shown as "Bike"): speed capped at 60 km/h, motorways ×8 (barred), jams `2× + 60 s`, half of a hotspot's and 40% of rush hour's slowdown.
    - car: `length / (speed/3.6)`; bus: main roads (classes 0–4, 7) at min(speed, 20 km/h), side streets walked at 4.8 km/h, start delay 480 s;
      walk: 4.8 km/h everywhere (motorway ×1.5), ignores traffic.
    - hazards: block = `Infinity` (everyone); jam = `3× + 120 s`; checkpoint = `1.5× + 420 s`; congestion = `× factor`; security = `× factor + 20 s`.
@@ -63,14 +67,22 @@ University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & 
     Inputs ≥16px (iOS zoom), touch targets ≈44px.
 12. Friend colours, in order (iOS system colours): Orange `#FF9F0A`, Pink `#FF375F`, Teal `#64D2FF`, Purple `#BF5AF2`, Green `#30D158`.
     In a party, colour = join order, identical on every phone. Flood animation uses these at 68% brightness, normal blending (never `lighter`).
-13. **Party**: every phone computes the meetup itself from the same member list (deterministic), so no host is needed.
-    Publish at most every 12 s (`MIN_GAP_MS`); members silent for 3 h expire. Keep the local (pins-on-one-device) mode working without the party.
+13. **Party**: every phone computes the meetup itself from the same member list (deterministic); there is no server or host.
+    Publish at most every 12 s (`MIN_GAP_MS`), every 30 s during a trip (ntfy.sh allows ~250 messages a day per network).
+    Members silent for 3 h expire, except during a trip. Keep the local (pins-on-one-device) mode working without the party.
+14. **Trip rules** (decided by the user; change only on request): the spot is locked once navigation starts. The ONLY way
+    to move it without approval from all members (silent ones included) is the party leader's choice right after removing
+    someone. All shared actions require `party.connected()` so a cut-off phone never acts for the others.
+    Shared state travels on the normal member message (`tr`, higher `rev` wins).
+15. **Testing on the user's PC**: never run several browsers. At most one headless browser at a time, no GPU, limited
+    cores, total CPU/RAM under 80%, closed afterwards. Prefer the Node simulations.
 
 ## How to run
 ```bash
 node scripts/serve.js           # or: python -m http.server 8000; then open http://localhost:8000
 # phone testing: http://localhost:8000/emulator.html, or Chrome F12 → Ctrl+Shift+M (device mode + Sensors for fake GPS)
 node tests/test_algorithms.js   # algorithm correctness
+node tests/test_trip.js && node tests/test_party_flow.js   # party trip rules and multi-phone behaviour
 pip install osmnx && python scripts/extract_graph.py   # real road data -> data/islamabad_graph.json
 ```
 Opening `index.html` as a `file://` URL will NOT work (fetch + service worker need http).

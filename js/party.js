@@ -7,14 +7,21 @@
  * No server of our own: every phone runs the same fair-point search on the same member list,
  * so everyone sees the same answer.
  *
- * Message: { v:1, k:'m'|'bye', id, n:name, mode:'car'|'bus'|'walk', lat, lon, ts }
+ * Message: { v:1, k:'m'|'bye', id, n:name, mode:'car'|'moto'|'bus'|'walk', lat, lon, ts,
+ *            ready?, move?, votes?, pick?, tr? }      tr = shared trip state (see js/trip.js)
+ * Everything extra rides on the normal member message, so late joiners get it from the replay.
+ * ntfy.sh allows about 250 messages a day per network, so location updates slow down during a trip.
  */
 (function (root) {
   'use strict';
-  const BASE = 'https://ntfy.sh';
+  // tests on localhost can point the party at a stand-in relay
+  const local = root.location && /^(localhost|127\.0\.0\.1)$/.test(root.location.hostname);
+  const BASE = (local && localStorage.getItem('jadwal-relay')) || 'https://ntfy.sh';
+  const Trip = root.JadwalTrip;
   const TTL_MS = 3 * 3600 * 1000;      // forget members silent for 3 h
   const MIN_GAP_MS = 12000;            // at most one location update per 12 s (relay rate limits)
   const HEARTBEAT_MS = 90000;
+  const TRIP_GAP_MS = 30000;           // during navigation: spare the daily message allowance
 
   function newCode() {
     const abc = 'abcdefghjkmnpqrstuvwxyz23456789', b = new Uint8Array(10);
@@ -32,7 +39,12 @@
     constructor(opts) {
       this.code = opts.code; this.topic = 'jadwal-' + opts.code;
       this.onChange = opts.onChange || (() => {}); this.onStatus = opts.onStatus || (() => {});
-      this.me = { id: deviceId(), name: opts.me.name, mode: opts.me.mode || 'car', lat: null, lon: null };
+      this.me = { id: deviceId(), name: opts.me.name, mode: opts.me.mode || 'car', lat: null, lon: null,
+        ready: 0, move: null, votes: {}, pick: null };
+      // the person who starts the party is its leader; joiners learn the trip state from the others
+      this.trip = opts.leader ? { ...Trip.emptyTrip(), rev: 1, by: this.me.id, leader: this.me.id } : Trip.emptyTrip();
+      this.left = new Map();                                    // pressed Leave and not back yet
+      this.echo = 0;                                            // when my own message last came back from the relay
       this.members = new Map(); this.lastSent = 0; this.pending = null; this.closed = false;
       this.fails = 0; this.retries = 0;
     }
@@ -65,45 +77,91 @@
       });
       es.addEventListener('message', (e) => {
         let outer, m; try { outer = JSON.parse(e.data); m = JSON.parse(outer.message); } catch (err) { return; }
-        if (m && m.v === 1) this.receive(m);
+        // outer.time is the relay's clock: it tells how recently someone was really heard from, even in a replay
+        if (!m || m.v !== 1) return;
+        const seen = outer.time ? Math.min(Date.now(), outer.time * 1000) : Date.now();
+        if (m.id === this.me.id) this.echo = Math.max(this.echo, seen);
+        this.receive(m, seen);
       });
     }
+    /** Can this phone really hear the party right now? A cut-off phone must not act for everyone. */
+    connected() { return !!this.es && this.es.readyState !== 2 && Date.now() - this.echo < Trip.RULES.offlineMs; }
     wake() {
       if (this.closed) return;
-      if (!this.es || this.es.readyState === 2) this.connect();
+      this.connect();     // a suspended phone's stream can look open but be dead: reopen and replay what was missed
       this.publishNow();
     }
-    receive(m) {
+    receive(m, seen = Date.now()) {
       if (typeof m.id !== 'string') return;
-      if (m.k === 'bye') { if (this.members.delete(m.id)) this.onChange(this.list(), { left: m.id }); return; }
+      if (m.k === 'bye') {
+        const old = this.members.get(m.id);
+        if (m.id === this.me.id || (old && old.ts > m.ts)) return;
+        if (this.members.delete(m.id)) {
+          this.left.set(m.id, { id: m.id, name: old.name, joined: old.joined, at: seen, ts: +m.ts || seen });
+          this.onChange(this.list(), { left: m.id });
+        }
+        return;
+      }
+      if (m.tr && typeof m.tr === 'object' && Array.isArray(m.tr.removed)) {
+        const merged = Trip.mergeTrip(this.trip, m.tr), news = merged !== this.trip && merged.rev !== this.trip.rev;
+        this.trip = merged;
+        if (news) this.onChange(this.list(), { trip: true });
+      }
+      const gone = this.left.get(m.id);
+      if (gone) { if (gone.ts >= m.ts) return; this.left.delete(m.id); }     // they came back
       const old = this.members.get(m.id);
       if (old && old.ts > m.ts) return;                       // out-of-order replay
       const lat = +m.lat, lon = +m.lon, hasLoc = isFinite(lat) && isFinite(lon) && m.lat !== null;
-      const rec = { id: m.id, name: String(m.n || 'Friend').slice(0, 24), mode: ['car', 'bus', 'walk'].includes(m.mode) ? m.mode : 'car',
-        lat: hasLoc ? lat : null, lon: hasLoc ? lon : null, ts: +m.ts || Date.now(),
-        joined: old ? old.joined : (+m.ts || Date.now()), me: m.id === this.me.id };
+      const mine = m.id === this.me.id;
+      const rec = { id: m.id, name: String(m.n || 'Friend').slice(0, 24), mode: ['car', 'moto', 'bus', 'walk'].includes(m.mode) ? m.mode : 'car',
+        lat: hasLoc ? lat : null, lon: hasLoc ? lon : null, ts: +m.ts || Date.now(), seen: mine ? Date.now() : seen,
+        ready: +m.ready || 0, move: m.move && m.move.id ? m.move : null, votes: m.votes || {}, pick: m.pick || null,
+        joined: old ? old.joined : gone ? gone.joined : (+m.ts || Date.now()), me: mine };
+      if (Date.now() - rec.ts > TTL_MS && this.trip.status !== 'going') { this.members.delete(m.id); return; }
       this.members.set(m.id, rec);
-      if (Date.now() - rec.ts > TTL_MS) { this.members.delete(m.id); return; }
       const why = !old ? { joined: m.id } : (old.lat !== rec.lat || old.lon !== rec.lon) ? { moved: m.id } : { updated: m.id };
       this.onChange(this.list(), why);
     }
     expire() {
+      if (this.trip.status === 'going') return;               // never drop a silent member mid-trip
       let changed = false;
       for (const [id, m] of this.members) if (id !== this.me.id && Date.now() - m.ts > TTL_MS) { this.members.delete(id); changed = true; }
       if (changed) this.onChange(this.list(), { expired: true });
     }
     /** Members in join order (that order decides each person's colour, identically on every phone). */
-    list() { return [...this.members.values()].sort((a, b) => a.joined - b.joined || (a.id < b.id ? -1 : 1)); }
+    list() {
+      return [...this.members.values()].filter((m) => !this.trip.removed.includes(m.id))
+        .sort((a, b) => a.joined - b.joined || (a.id < b.id ? -1 : 1));
+    }
+    leftList() { return [...this.left.values()].filter((l) => !this.trip.removed.includes(l.id)); }
+    /** Change the shared trip state (new revision) and tell everyone now. */
+    setTrip(patch) {
+      this.trip = { ...this.trip, ...patch, rev: this.trip.rev + 1, by: this.me.id };
+      this.publishNow();
+      this.onChange(this.list(), { trip: true });
+    }
     update(patch, { urgent = false } = {}) {
       Object.assign(this.me, patch);
-      const wait = urgent ? 0 : Math.max(0, MIN_GAP_MS - (Date.now() - this.lastSent));
-      clearTimeout(this.pending);
-      this.pending = setTimeout(() => this.publishNow(), wait);
+      // this phone shows its own change at once, even while the network message is being throttled
+      const mine = this.members.get(this.me.id);
+      if (mine) {
+        const moved = 'lat' in patch && (mine.lat !== patch.lat || mine.lon !== patch.lon);
+        Object.assign(mine, { name: this.me.name, mode: this.me.mode, lat: this.me.lat, lon: this.me.lon });
+        if (moved && !urgent) this.onChange(this.list(), { moved: this.me.id });
+      }
+      if (urgent) { clearTimeout(this.pending); this.pending = null; this.publishNow(); return; }
+      if (this.pending) return;                               // already queued: it will carry the latest values
+      const gap = this.trip.status === 'going' ? TRIP_GAP_MS : MIN_GAP_MS;
+      this.pending = setTimeout(() => this.publishNow(), Math.max(0, gap - (Date.now() - this.lastSent)));
     }
     publishNow() {
       if (this.closed) return;
       this.lastSent = Date.now();
-      const m = { v: 1, k: 'm', id: this.me.id, n: this.me.name, mode: this.me.mode, lat: this.me.lat, lon: this.me.lon, ts: Date.now() };
+      clearTimeout(this.pending); this.pending = null;
+      const me = this.me;
+      const m = { v: 1, k: 'm', id: me.id, n: me.name, mode: me.mode, lat: me.lat, lon: me.lon, ts: Date.now(),
+        ready: me.ready || undefined, move: me.move || undefined, pick: me.pick || undefined,
+        votes: Object.keys(me.votes).length ? me.votes : undefined, tr: this.trip.rev ? this.trip : undefined };
       this.receive(m);                                         // show myself instantly
       return this.post(m);
     }
@@ -126,7 +184,8 @@
       document.removeEventListener('visibilitychange', this.onWake);
       window.removeEventListener('online', this.onWake); window.removeEventListener('pageshow', this.onWake);
       if (this.es) this.es.close();
-      fetch(`${BASE}/${this.topic}`, { method: 'POST', body: JSON.stringify({ v: 1, k: 'bye', id: this.me.id, ts: Date.now() }) }).catch(() => {});
+      fetch(`${BASE}/${this.topic}`, { method: 'POST', keepalive: true,
+        body: JSON.stringify({ v: 1, k: 'bye', id: this.me.id, ts: Date.now() }) }).catch(() => {});
     }
   }
 

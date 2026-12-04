@@ -5,6 +5,12 @@ on the real road network, and watch why the smart algorithm does far less work t
 
 **Bahria University Islamabad · ICT · Fall 2026** · Usman Ahmed Sulaiman & Chasmaan Nadeem
 
+## Party trips
+- Everyone taps **I'm ready**; if more than half are ready, navigation starts after 2:30.
+- The meetup spot locks and each phone gets turn-by-turn directions.
+- Drifting far away asks to move the meetup; it moves only if everyone agrees.
+- The party leader can remove members and end the trip; leadership passes on if the leader is offline too long.
+
 ## Quick start (5 minutes)
 
 1. **Get the real Islamabad road data** (once, needs internet and Python 3.10+):
@@ -22,14 +28,14 @@ on the real road network, and watch why the smart algorithm does far less work t
    Open http://localhost:8000. (Double-clicking `index.html` won't work: it needs a local server.)
    On Windows you can just double-click **`start-mobile-test.cmd`**.
 
-3. **Use it**: click the map to drop 2–5 friends (tap *Car / Bus / On foot* to set how each one travels), then press
+3. **Use it**: click the map to drop 2–5 friends (tap *Car / Bike / Bus / On foot* to set how each one travels), then press
    **Find Meetup Ping**. Or tap **Start a Party** and send the invite link, so everyone adds themselves from their own phone.
 
 ## Features
 - 📍 Drop and drag pins anywhere in Islamabad (incl. Bahria Town & DHA); search sectors, streets and cafés
 - 👥 **Party mode**: friends join with a link from their own phones and share live locations; the meetup point recalculates
   every time someone joins or moves (free ntfy.sh relay, no account, no key)
-- 🚗🚌🚶 **Considerate routing**: each friend travels by car, bus (incl. ~8 min wait, walking to the main road) or on foot,
+- 🚗🚌🚶 **Considerate routing**: each friend travels by car, motorbike, bus (incl. ~8 min wait, walking to the main road) or on foot,
   and the fair point accounts for it
 - 🏁 **Find Meetup Ping** races the two searches on the map: *one-by-one* (each friend's whole-city search, shown one at a time)
   then *all-at-once* (every friend's search together, stopping as soon as they meet)

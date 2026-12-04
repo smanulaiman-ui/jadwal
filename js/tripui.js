@@ -1,0 +1,321 @@
+/* Jadwal - trip screens: ready-up card, countdown, relocation prompts, party leader controls, navigation banner.
+ * The rules live in js/trip.js; this file shows them and performs the actions this phone is responsible for. */
+(function (root) {
+  'use strict';
+  const T = root.JadwalTrip;
+  const SETTLE_MS = 3000;            // let the relay replay arrive before acting on the member list
+  const MOVE_WAIT_MS = 15000;        // after approval, wait this long for a fresh location before recalculating
+
+  function create(ctx) {
+    const { state, $, svg, esc, fmtKm, fmtMin, map, haversine } = ctx;
+    let u = null, timer = 0;
+    const fresh = () => ({ attachedAt: Date.now(), spotKey: '', status: 'lobby', leader: null, dueAt: 0, approved: null,
+      leadAt: 0, drift: null, lastPos: null, driftAsk: false, confirmRemove: null, afterRemove: null, nav: false,
+      follow: true, arrived: false, joinedNav: false, cardKey: '', promptKey: '' });
+
+    const P = () => state.party;
+    const myRec = () => P().members.get(P().me.id);
+    const isLeader = () => P().trip.leader === P().me.id;
+    const nameOf = (id) => (P().members.get(id) || P().left.get(id) || {}).name || 'A friend';
+    const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const iAmReady = () => P().me.ready > (P().trip.endedAt || 0);
+
+    /* ---------------- actions ---------------- */
+    function toggleReady() {
+      const ready = iAmReady() ? 0 : Date.now();
+      if (ready && P().me.lat == null) { ctx.toast('Set your location first: turn on live location or tap the map.'); return; }
+      P().update({ ready }, { urgent: true });
+      if (ready && P().trip.status === 'going') startNav();
+      if (!ready) stopNav();
+      sync();
+    }
+    /** Lock a meetup spot (at the start, or when it moves). */
+    function lockSpot({ start = false } = {}) {
+      const members = P().list(), lead = P().members.get(P().trip.leader);
+      const s = ctx.computeSpot(start && lead ? lead.pick : null);
+      if (!s) return false;
+      const now = Date.now();
+      P().setTrip({ status: 'going', spot: { lat: s.lat, lon: s.lon, name: s.name }, eta: s.eta, at: now,
+        startedAt: start || !P().trip.startedAt ? now : P().trip.startedAt });
+      return members.length > 0;
+    }
+    function endTrip() {
+      const now = Date.now();
+      P().setTrip({ status: 'lobby', spot: null, endedAt: now, at: now, startedAt: 0, eta: 0 });
+      sync();
+    }
+    function vote(reqId, yes) {
+      const votes = { ...P().me.votes, [reqId]: yes };
+      for (const k of Object.keys(votes).slice(0, -6)) delete votes[k];
+      P().update({ votes }, { urgent: true });
+      sync();
+    }
+    function askMove() {
+      u.driftAsk = false;
+      const at = Date.now();
+      P().update({ move: { id: `m:${P().me.id}:${at}`, at } }, { urgent: true });
+      sync();
+    }
+    function cancelMove() { P().update({ move: null }, { urgent: true }); sync(); }
+    function removeMember(id) {
+      u.confirmRemove = null;
+      const name = nameOf(id), trip = P().trip;
+      P().setTrip({ removed: [...trip.removed, id] });
+      if (trip.status === 'going') u.afterRemove = name;
+      else ctx.toast(`${name} was removed from the party`);
+      sync();
+    }
+
+    /* ---------------- the heartbeat: react to the shared state ---------------- */
+    function sync() {
+      if (!u || !P() || !state.g) return;
+      const party = P(), trip = party.trip, now = Date.now(), me = party.me.id;
+      if (trip.removed.includes(me)) {
+        ctx.leaveParty();
+        showPrompt('removed', { title: 'You were removed', text: 'The party leader removed you from this party.', buttons: [{ label: 'OK', primary: true, run: hidePrompt }] });
+        return;
+      }
+      const members = party.list(), left = party.leftList(), online = party.connected();
+      const settled = online && now - u.attachedAt > SETTLE_MS;     // only a connected phone acts for the party
+
+      // the locked spot changed (start, move, end)
+      const key = trip.status === 'going' && trip.spot ? `${trip.at}:${trip.spot.lat}:${trip.spot.lon}` : '';
+      if (key !== u.spotKey) {
+        const was = u.spotKey; u.spotKey = key;
+        u.driftAsk = false; u.approved = null; u.arrived = false;
+        if (u.drift) { u.drift.best = Infinity; u.drift.hits = 0; }
+        if (party.me.move && party.me.move.at <= trip.at) party.update({ move: null }, { urgent: true });
+        ctx.setSpot(key ? trip.spot : null);
+        if (key && !was) {
+          u.drift = null; u.joinedNav = false;
+          if (iAmReady()) startNav(); else ctx.toast('Navigation started. Tap "I\'m ready" to join.', 6000);
+        } else if (key) {
+          ctx.toast(`New meetup spot: ${trip.spot.name}`, 6000);
+          if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
+        } else {
+          stopNav(); u.drift = null; u.afterRemove = null;
+          party.update({ ready: 0, move: null, votes: {} }, { urgent: true });
+          ctx.toast('Trip ended');
+        }
+      }
+
+      if (trip.leader !== u.leader) {
+        if (u.leader) ctx.toast(trip.leader === me ? 'You are now the party leader' : `${nameOf(trip.leader)} is now the party leader`, 5000);
+        u.leader = trip.leader; u.confirmRemove = null;
+      }
+
+      if (settled && trip.leader) {
+        // ready-up: start when everyone is ready, or 2:30 after a majority was
+        if (trip.status === 'lobby') {
+          const r = T.readiness(members, trip, now);
+          if (!r.due || members.filter((m) => m.lat != null).length < 2) u.dueAt = 0;
+          else {
+            u.dueAt = u.dueAt || now;
+            if (now - u.dueAt >= T.electionDelay(members, trip, me, now)) { u.dueAt = 0; lockSpot({ start: true }); return; }
+          }
+        }
+        // leader offline too long: the successor claims the role
+        const next = T.nextLeader(members, left, trip, now, (m) => ctx.roadMetres(m.id));
+        if (next !== me) u.leadAt = 0;
+        else { u.leadAt = u.leadAt || now; if (now - u.leadAt >= 4000) { u.leadAt = 0; party.setTrip({ leader: me }); return; } }
+      }
+
+      const all = T.requests(members, left, trip, now), req = all.find((r) => !r.rejected) || null;
+      if (party.me.move && all.some((r) => r.id === party.me.move.id && r.rejected)) {
+        party.update({ move: null }, { urgent: true });
+        ctx.toast('Someone said no. Keeping this spot.', 5000);
+      }
+      if (req && req.approved && online) {
+        const sig = members.map((m) => `${m.id}:${m.lat}:${m.lon}`).join('|');
+        if (!u.approved || u.approved.id !== req.id) u.approved = { id: req.id, since: now, sig };
+        const a = u.approved, asker = req.by && members.find((m) => m.id === req.by);
+        // "recalculate on the next location update"; the requester does it, others step in if they cannot
+        const fresh = sig !== a.sig || now - a.since >= MOVE_WAIT_MS;
+        const delay = asker && T.isOnline(asker, now) ? (req.by === me ? 0 : MOVE_WAIT_MS + T.electionDelay(members, trip, me, now) + 8000)
+          : T.electionDelay(members, trip, me, now);
+        if (fresh && now - a.since >= delay) { lockSpot(); return; }
+      } else u.approved = null;
+
+      renderCard(members, left, now);
+      renderPrompt(members, req, now);
+      renderBanner();
+    }
+
+    /* ---------------- ready-up / trip card ---------------- */
+    function renderCard(members, left, now) {
+      const party = P(), trip = party.trip, going = trip.status === 'going', leading = isLeader();
+      const r = T.readiness(members, trip, now), waiting = going ? T.waitingRejoin(left, trip, now) : [];
+      const lead = party.members.get(trip.leader), pick = !going && lead && lead.pick;
+      const key = JSON.stringify([trip.status, trip.leader, members.map((m) => [m.id, m.name, m.ready > (trip.endedAt || 0), T.isOnline(m, now)]),
+        waiting.map((w) => w.id), iAmReady(), pick && pick.name]);
+      $('tripCard').hidden = false;
+      if (key !== u.cardKey) {
+        u.cardKey = key;
+        $('tripTitle').textContent = going ? 'Trip in Progress' : 'Ready Up';
+        const ul = $('readyList'); const had = new Set([...ul.children].map((li) => li.dataset.id)); ul.innerHTML = '';
+        members.forEach((m, i) => {
+          const ready = m.ready > (trip.endedAt || 0), online = T.isOnline(m, now);
+          const li = document.createElement('li'); li.className = 'ready-row' + (had.has(m.id) ? '' : ' enter'); li.dataset.id = m.id;
+          li.innerHTML = `<span class="avatar small" style="background:${ctx.colour(i)}">${esc((m.name[0] || '?').toUpperCase())}</span>
+            <span class="grow">${esc(m.name)}${m.me ? ' (you)' : ''}<small>${m.id === trip.leader ? 'Party leader · ' : ''}${!online ? 'Offline' : ready ? (going ? 'On the way' : 'Ready') : 'Not ready'}</small></span>
+            <span class="state ${!online ? 'off' : ready ? 'yes' : ''}">${ready ? svg('check') : ''}</span>
+            ${leading && !m.me ? `<button class="icon-btn del" aria-label="Remove ${esc(m.name)}">${svg('minus')}</button>` : ''}`;
+          const del = li.querySelector('.del');
+          if (del) del.onclick = () => { u.confirmRemove = m.id; sync(); };
+          ul.appendChild(li);
+        });
+        const b = $('readyBtn');
+        b.classList.toggle('on', iAmReady());
+        b.innerHTML = iAmReady() ? `${svg('check')}<span>${going ? 'Stop my navigation' : "You're ready · tap to undo"}</span>`
+          : `${svg('nav')}<span>${going ? "I'm ready · join navigation" : "I'm ready"}</span>`;
+        $('endTrip').hidden = !(going && leading);
+      }
+      // live text: counts down every second without rebuilding the list
+      let main, sub = '', frac = null;
+      if (going) {
+        const off = members.filter((m) => !T.isOnline(m, now)).map((m) => m.name);
+        if (waiting.length) { main = `Waiting for ${waiting[0].name} to rejoin`; sub = 'The meetup spot stays until the timer ends'; frac = waiting[0].remaining / T.RULES.rejoinMs; }
+        else { main = `Meeting near ${trip.spot ? trip.spot.name : 'the ping'}`; sub = off.length ? `${off.join(', ')} ${off.length > 1 ? 'are' : 'is'} offline · spot stays locked` : 'Spot is locked for everyone'; }
+      } else {
+        main = `${r.ready} of ${r.total} ready`;
+        if (r.total < 2) sub = 'Invite a friend to get started';
+        else if (r.majority && !r.all) { main = 'Waiting for the rest'; sub = `${r.ready} of ${r.total} ready · starts when the timer ends`; frac = r.remaining / T.RULES.countdownMs; }
+        else if (r.all) sub = members.filter((m) => m.lat != null).length < 2 ? 'Waiting for locations' : 'Starting…';
+        else sub = pick ? `Leader picked ${pick.name}` : 'Starts when more than half are ready';
+      }
+      $('tripMain').textContent = main; $('tripSub').textContent = sub;
+      const ring = $('tripRing'); ring.hidden = frac === null;
+      if (frac !== null) {
+        ring.querySelector('.bar-ring').style.strokeDashoffset = String(100 * (1 - frac));
+        $('tripClock').textContent = clock(going ? waiting[0].remaining : r.remaining);
+      }
+    }
+
+    /* ---------------- prompts (one at a time) ---------------- */
+    function showPrompt(key, { title, text, buttons = [] }) {
+      const box = $('tripPrompt');
+      const full = key + '|' + title + '|' + buttons.map((b) => b.label).join();
+      $('promptText').textContent = text;
+      if (!box.hidden && box.dataset.key === full) return;
+      box.dataset.key = full; $('promptTitle').textContent = title;
+      const row = $('promptButtons'); row.innerHTML = '';
+      for (const b of buttons) {
+        const el = document.createElement('button'); el.textContent = b.label;
+        el.className = b.primary ? 'primary' : b.danger ? 'danger' : '';
+        el.onclick = b.run; row.appendChild(el);
+      }
+      box.hidden = false; box.style.animation = 'none'; void box.offsetWidth; box.style.animation = '';
+    }
+    function hidePrompt() { $('tripPrompt').hidden = true; $('tripPrompt').dataset.key = ''; }
+
+    function renderPrompt(members, req, now) {
+      const me = P().me.id;
+      if (u.confirmRemove) {
+        const id = u.confirmRemove;
+        return showPrompt('confirm:' + id, { title: `Remove ${nameOf(id)}?`, text: 'They leave the party and cannot rejoin it.',
+          buttons: [{ label: 'Cancel', run: () => { u.confirmRemove = null; hidePrompt(); } }, { label: 'Remove', danger: true, run: () => removeMember(id) }] });
+      }
+      if (u.afterRemove && isLeader() && P().trip.status === 'going') {
+        return showPrompt('after', { title: `${u.afterRemove} was removed`, text: 'Pick a new meetup spot for everyone now, or carry on to the same one?',
+          buttons: [{ label: 'Carry on', run: () => { u.afterRemove = null; hidePrompt(); } },
+            { label: 'New meetup now', primary: true, run: () => { u.afterRemove = null; hidePrompt(); lockSpot(); } }] });
+      }
+      if (u.driftAsk && !req) {
+        return showPrompt('drift', { title: "You're heading away", text: 'Move the meetup, or still meet at the same spot?',
+          buttons: [{ label: 'Keep this spot', run: () => { u.driftAsk = false; hidePrompt(); } }, { label: 'Move the meetup', primary: true, run: askMove }] });
+      }
+      if (req) {
+        const mine = req.by === me, names = req.waiting.map((m) => `${m.name}${T.isOnline(m, now) ? '' : ' (offline)'}`).join(', ');
+        if (req.approved) return showPrompt('go:' + req.id, { title: 'Everyone agreed', text: 'Finding the new spot on the next location update…' });
+        if (mine) return showPrompt('mine:' + req.id, { title: 'Notifying friends in party', text: `Waiting for ${names}`, buttons: [{ label: 'Cancel request', run: cancelMove }] });
+        if (req.waiting.some((m) => m.id === me)) {
+          return showPrompt('vote:' + req.id, { title: req.why === 'left' ? `${req.who} didn't rejoin` : `${req.who} wants to move the meetup`,
+            text: 'Move to a new spot? It only moves if everyone agrees.',
+            buttons: [{ label: 'Keep this spot', run: () => vote(req.id, false) }, { label: 'Move', primary: true, run: () => vote(req.id, true) }] });
+        }
+        return showPrompt('wait:' + req.id, { title: 'Waiting for everyone', text: `Still to answer: ${names}` });
+      }
+      hidePrompt();
+    }
+
+    /* ---------------- navigation (turn banner + follow camera) ---------------- */
+    function startNav() {
+      if (u.nav) return;
+      u.nav = true; u.follow = true; u.arrived = false;
+      ctx.setNav(true);
+      renderBanner(); follow(true);
+    }
+    function stopNav() {
+      if (!u || !u.nav) return;
+      u.nav = false; ctx.setNav(false);
+      $('navBanner').hidden = true; $('navBar').hidden = true;
+    }
+    function follow(force) {
+      const me = myRec();
+      if (!u.nav || !me || me.lat == null || (!u.follow && !force)) return;
+      map.setView([me.lat, me.lon], Math.max(16, map.getZoom()), { animate: true, duration: 0.8 });
+    }
+    function renderBanner() {
+      if (!u.nav) return;
+      const route = ctx.myRoute(), banner = $('navBanner'), bar = $('navBar');
+      if (!route) { banner.hidden = true; bar.hidden = true; return; }
+      const steps = ctx.directions(route), next = steps[1];
+      const me = myRec(), spot = P().trip.spot;
+      if (me && spot && me.lat != null && haversine(me.lat, me.lon, spot.lat, spot.lon) < 60) u.arrived = true;
+      let big, small, arrow = 'up';
+      if (u.arrived) { big = "You've arrived"; small = spot ? spot.name : ''; arrow = 'ping'; }
+      else if (next) {
+        big = `${next.turn} on ${next.name}`; small = `in ${fmtKm(steps[0].metres)}`;
+        arrow = /left/.test(next.turn) ? 'left' : /right/.test(next.turn) ? 'turn-right' : /U-turn/.test(next.turn) ? 'uturn' : 'up';
+      } else { big = 'Continue to the meetup'; small = fmtKm(route.metres); }
+      banner.hidden = false; bar.hidden = false;
+      if ($('navBig').textContent !== big) {
+        $('navArrow').innerHTML = svg(arrow);
+        banner.classList.remove('flip'); void banner.offsetWidth; banner.classList.add('flip');
+      }
+      $('navBig').textContent = big; $('navSmall').textContent = small;
+      $('navEta').textContent = u.arrived ? 'Arrived' : fmtMin(route.seconds);
+      $('navLeft').textContent = u.arrived ? '' : `${fmtKm(route.metres)} · arrive ${new Date(Date.now() + route.seconds * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+      $('navRecenter').hidden = u.follow;
+    }
+    /** Called after routes were recalculated: update the banner, follow the camera, watch for drifting. */
+    function onRoute() {
+      if (!u || !P() || P().trip.status !== 'going') return;
+      const me = myRec();
+      if (me && me.lat != null) {
+        const moved = !u.lastPos || haversine(u.lastPos[0], u.lastPos[1], me.lat, me.lon) > 40;
+        const metres = ctx.roadMetres(me.id);
+        if (moved && isFinite(metres)) {
+          if (!u.drift) {
+            const near = Math.min(...P().list().filter((m) => !m.me && m.lat != null).map((m) => haversine(me.lat, me.lon, m.lat, m.lon)));
+            u.drift = T.driftTracker(near);
+          }
+          u.lastPos = [me.lat, me.lon];
+          if (T.stepDrift(u.drift, metres) && !P().me.move) { u.driftAsk = true; if (navigator.vibrate) navigator.vibrate(200); }
+          follow(false);
+        }
+      }
+      sync();
+    }
+
+    $('readyBtn').onclick = toggleReady;
+    $('endTrip').onclick = endTrip;
+    $('navStop').onclick = toggleReady;
+    $('navRecenter').onclick = () => { u.follow = true; follow(true); renderBanner(); };
+    map.on('dragstart', () => { if (u && u.nav) { u.follow = false; renderBanner(); } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+
+    return {
+      attach() { u = fresh(); hidePrompt(); clearInterval(timer); timer = setInterval(sync, 1000); sync(); },
+      detach() {
+        stopNav(); u = null; clearInterval(timer); hidePrompt();
+        $('tripCard').hidden = true; $('readyList').innerHTML = '';
+      },
+      sync, onRoute,
+      leading: () => !!(u && P() && isLeader()),
+      going: () => !!(P() && P().trip.status === 'going'),
+    };
+  }
+
+  root.JadwalTripUI = { create };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,78 @@
+/* node tests/test_trip.js : trip rules with a fake clock. */
+const T = require('../js/trip.js');
+const assert = require('assert');
+let n = 0; const test = (name, fn) => { fn(); n++; console.log('✔ ' + name); };
+const NOW = 10_000_000;
+const m = (id, extra = {}) => ({ id, name: id, joined: id.charCodeAt(0), seen: NOW, me: false, ready: 0, move: null, votes: {}, ...extra });
+const going = (extra = {}) => ({ ...T.emptyTrip(), status: 'going', leader: 'a', at: NOW - 1000_000, startedAt: NOW - 1000_000, eta: 1800, ...extra });
+
+test('3 of 4 ready starts a 2:30 countdown from the third tap', () => {
+  const ms = [m('a', { ready: NOW - 50000 }), m('b', { ready: NOW - 10000 }), m('c', { ready: NOW - 30000 }), m('d')];
+  const r = T.readiness(ms, T.emptyTrip(), NOW);
+  assert.strictEqual(r.majority, true); assert.strictEqual(r.deadline, NOW - 10000 + 150000);
+  assert.strictEqual(r.due, false); assert.strictEqual(r.remaining, 140000);
+  assert.strictEqual(T.readiness(ms, T.emptyTrip(), NOW + 140000).due, true);
+});
+test('half is not a majority; party of two needs both; all ready starts at once', () => {
+  assert.strictEqual(T.readiness([m('a', { ready: 1 }), m('b', { ready: 1 }), m('c'), m('d')], T.emptyTrip(), NOW).majority, false);
+  assert.strictEqual(T.readiness([m('a', { ready: 1 }), m('b')], T.emptyTrip(), NOW).majority, false);
+  assert.strictEqual(T.readiness([m('a', { ready: NOW }), m('b', { ready: NOW })], T.emptyTrip(), NOW).due, true);
+  assert.strictEqual(T.readiness([m('a', { ready: 1 })], T.emptyTrip(), NOW).due, false);
+});
+test('ready taps from before the last trip ended do not count', () => {
+  const trip = { ...T.emptyTrip(), endedAt: NOW - 1000 };
+  assert.strictEqual(T.readiness([m('a', { ready: NOW - 5000 }), m('b', { ready: NOW - 5000 })], trip, NOW).ready, 0);
+});
+test('move needs every member, including offline ones; one no cancels', () => {
+  const a = m('a', { move: { id: 'r1', at: NOW } }), b = m('b', { votes: { r1: true } }), c = m('c', { seen: 0 });
+  let r = T.openRequest([a, b, c], [], going(), NOW);
+  assert.strictEqual(r.approved, false); assert.deepStrictEqual(r.waiting.map((x) => x.id), ['c']);
+  c.votes = { r1: true }; assert.strictEqual(T.openRequest([a, b, c], [], going(), NOW).approved, true);
+  c.votes = { r1: false }; assert.strictEqual(T.openRequest([a, b, c], [], going(), NOW), null);
+});
+test('only one request is open at a time, oldest first; old ones die when the spot changes', () => {
+  const ms = [m('a', { move: { id: 'late', at: NOW } }), m('b', { move: { id: 'early', at: NOW - 5 } })];
+  assert.strictEqual(T.openRequest(ms, [], going(), NOW).id, 'early');
+  assert.strictEqual(T.openRequest(ms, [], going({ at: NOW + 1 }), NOW), null);
+});
+test('a leaver gets 5 minutes, then the others are asked', () => {
+  const ms = [m('a'), m('b')], left = [{ id: 'c', name: 'c', at: NOW }];
+  assert.strictEqual(T.waitingRejoin(left, going(), NOW + 1000).length, 1);
+  assert.strictEqual(T.openRequest(ms, left, going(), NOW + 299000), null);
+  const r = T.openRequest(ms, left, going(), NOW + 300000);
+  assert.strictEqual(r.why, 'left'); assert.strictEqual(r.waiting.length, 2);
+});
+test('a removed member causes no wait and no vote', () => {
+  const trip = going({ removed: ['c'] }), left = [{ id: 'c', name: 'c', at: NOW }];
+  assert.strictEqual(T.waitingRejoin(left, trip, NOW).length, 0);
+  assert.strictEqual(T.openRequest([m('a')], left, trip, NOW + 400000), null);
+});
+test('leader offline for more than half the trip: closest online member takes over', () => {
+  const dist = (x) => ({ b: 900, c: 200, d: 50 }[x.id]);
+  const ms = [m('a', { seen: NOW - 899000 }), m('b'), m('c'), m('d', { seen: 0 })];
+  assert.strictEqual(T.nextLeader(ms, [], going(), NOW, dist), null);              // 899 s of an 1800 s trip
+  ms[1].seen = ms[2].seen = NOW + 2000;
+  assert.strictEqual(T.nextLeader(ms, [], going(), NOW + 2000, dist), 'c');       // d is closer but offline
+});
+test('short trips still need 3 minutes of silence before leadership moves', () => {
+  const ms = [m('a', { seen: NOW - 100000 }), m('b')];
+  assert.strictEqual(T.nextLeader(ms, [], going({ eta: 60 }), NOW, () => 1), null);
+});
+test('trip merge: higher revision wins, ties resolve the same way on both phones', () => {
+  const x = { rev: 3, by: 'b' }, y = { rev: 3, by: 'a' }, z = { rev: 4, by: 'z' };
+  assert.strictEqual(T.mergeTrip(x, y), y); assert.strictEqual(T.mergeTrip(y, x), y); assert.strictEqual(T.mergeTrip(y, z), z);
+});
+test('drift: needs more than 2x base beyond closest approach, twice in a row', () => {
+  const t = T.driftTracker(1000);
+  for (const d of [4000, 3000, 5100]) assert.strictEqual(T.stepDrift(t, d), false);  // first update over
+  assert.strictEqual(T.stepDrift(t, 4900), false);                                   // back under: reset
+  assert.strictEqual(T.stepDrift(t, 5200), false); assert.strictEqual(T.stepDrift(t, 5300), true);
+  assert.strictEqual(T.stepDrift(t, 7000), false);                                   // needs a further 2x base
+  assert.strictEqual(T.driftTracker(10).base, 500);
+});
+test('only one phone acts first: the leader, then by id', () => {
+  const ms = [m('a'), m('b'), m('c')];
+  assert.strictEqual(T.electionDelay(ms, { leader: 'c' }, 'c', NOW), 0);
+  assert.strictEqual(T.electionDelay(ms, { leader: 'c' }, 'a', NOW), 8000);
+});
+console.log(`All ${n} trip-rule tests passed ✔`);
