@@ -15,7 +15,7 @@ It **visualises** two graph-search strategies as a race (the single "Find Meetup
 - **All-at-once** (`simultaneous`): k Dijkstra frontiers in one shared priority queue; the **first
   node settled by all k friends is the exact minimax point**, so the search stops early.
 
-University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & Chasmaan Nadeem.
+University group project.
 **Presentation is a live demo**, so stability beats new features.
 
 ## File map

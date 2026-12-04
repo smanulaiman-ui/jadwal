@@ -27,7 +27,7 @@ Release: the release/milestone tag it must land in, or `backlog`. `demo` = the l
 |----|--------|------|-----|
 | U-010 | 2026-12-05 | Party ready-up, majority countdown, locked spot and navigation | Built (branch feature/party-trip): js/trip.js, js/tripui.js |
 | U-011 | 2026-12-05 | Relocation approvals, leave / offline rules, leader removal and hand-over | Built (same branch); covered by tests/test_trip.js and tests/test_party_flow.js |
-| U-001 | 2026-12-03 | Free https hosting so the party works on real phones | Repo made public, GitHub Pages: https://smanulaiman-ui.github.io/jadwal/ ; road data bundled so first load needs no Overpass. Can go back to private Pages once GitHub Student Pro is approved |
+| U-001 | 2026-12-03 | Free https hosting so the party works on real phones | Repo made public, hosted on GitHub Pages; road data bundled so first load needs no Overpass. Can go back to private Pages once GitHub Student Pro is approved |
 | — | 2026-12-03 | Party mode: friends join by code, live locations, reroute on join | js/party.js via the ntfy.sh relay; tested with two separate browsers |
 | — | 2026-12-03 | Transport-aware fairness (car / bus / on foot) | per-friend costs + start delays in algorithms.js; 20 mixed-mode test cities pass |
 | U-017 | 2026-12-05 | Delete relay-test.html once the party relay is chosen | Deleted: both relays are now used |
