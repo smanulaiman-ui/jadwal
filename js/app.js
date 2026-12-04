@@ -625,15 +625,38 @@
       : `Nothing within ${fmtKm(radius)}. Meet at the ping itself.`;
     if (!list.length) ul.innerHTML = '<li class="empty">No cafés or restaurants this close to the fair point.</li>';
     state.venueLayer.addLayer(L.circle(vc.centre, { radius, color: '#0A84FF', weight: 1, dashArray: '4 6', fillOpacity: 0.05, interactive: false }));
-    list.slice(0, 24).forEach((v) => {
-      const ic = VENUE_ICON[v.kind] || 'ping', chosen = state.venue && state.venue.name === v.name;
-      const choose = () => chooseVenue(v);
+    const inParty = !!state.party, locked = !!state.tripSpot, shown = list.slice(0, 24);
+    const votes = inParty && state.tally ? state.tally.places : [];
+    const keyOf = (v) => `${v.lat.toFixed(5)},${v.lon.toFixed(5)}`;
+    // places others voted for stay on top, even if this phone's list would not include them
+    for (const p of [...votes].reverse()) {
+      const i = shown.findIndex((v) => keyOf(v) === p.key);
+      const v = i >= 0 ? shown.splice(i, 1)[0]
+        : { lat: p.lat, lon: p.lon, name: p.name, kind: 'voted', d: GraphLib.haversine(vc.centre[0], vc.centre[1], p.lat, p.lon) };
+      shown.unshift(v);
+    }
+    if (votes.length) ul.innerHTML = '';
+    if (inParty && !locked) {
+      const t = state.tally;
+      $('venueHint').textContent = !t || !t.voted ? 'Vote for a place: most votes wins'
+        : `${t.voted} of ${t.total} voted${t.tied ? ` · tie, coin flip: ${t.winner.name}` : ` · ${t.complete ? 'chosen' : 'leading'}: ${t.winner.name}`}`;
+    }
+    shown.forEach((v) => {
+      const vote = votes.find((p) => p.key === keyOf(v)), mine = !!vote && vote.voters.includes(state.party.me.id);
+      const ic = VENUE_ICON[v.kind] || 'ping', chosen = inParty ? mine : !!state.venue && state.venue.name === v.name;
+      const choose = () => (inParty ? voteFor(v) : chooseVenue(v));
+      const label = !inParty ? (chosen ? 'Meeting here' : 'Meet here') : locked ? 'Spot locked' : mine ? 'Your vote' : 'Vote';
+      const count = vote ? `<span class="votes">${vote.voters.map((id) => {
+        const i = state.friends.findIndex((f) => f.pid === id), f = state.friends[i];
+        return f ? `<i style="background:${f.color.hex}" title="${escapeHtml(f.name)}">${initial(f.name)}</i>` : '';
+      }).join('')}${vote.voters.length} vote${vote.voters.length > 1 ? 's' : ''}</span>` : '';
       L.marker([v.lat, v.lon], { icon: L.divIcon({ className: '', html: `<div class="venue-icon${chosen ? ' chosen' : ''}">${svg(ic)}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }) })
         .bindTooltip(`${escapeHtml(v.name)} · ${fmtKm(v.d)}`).on('click', choose).addTo(state.venueLayer);
       const li = document.createElement('li'); li.className = 'card' + (chosen ? ' chosen' : '');
       li.innerHTML = `<span class="ic tint-orange">${svg(ic)}</span><b>${escapeHtml(v.name)}</b>
-        <small><span class="kind">${escapeHtml(v.kind.replace('_', ' '))}</span> · ${fmtKm(v.d)} from the ping</small><button>${chosen ? 'Meeting here' : 'Meet here'}</button>`;
+        <small><span class="kind">${escapeHtml(v.kind.replace('_', ' '))}</span> · ${fmtKm(v.d)} from the ping</small>${count}<button>${label}</button>`;
       li.querySelector('button').onclick = choose;
+      li.querySelector('button').disabled = inParty && locked;
       ul.appendChild(li);
     });
   }
@@ -649,10 +672,31 @@
     state.venue = { name: v.name, node: state.g.nearestNode(v.lat, v.lon) };
     $('backToFair').hidden = false;
     recalc({ full: true }); renderVenues();
-    if (state.party && tripUI.leading()) { state.party.update({ pick: { lat: v.lat, lon: v.lon, name: v.name } }, { urgent: true }); toast('Shared with the party: the trip will go here.'); }
     setStatus(`Meeting at ${v.name} · longest trip ${fmtMin(state.shown.longest)}`, 'ok');
   }
-  $('backToFair').onclick = () => { if (state.party) state.party.update({ pick: null }, { urgent: true }); state.venue = null; $('backToFair').hidden = true; recalc({ full: true }); renderVenues(); doneStatus(); };
+  /** In a party, tapping a place is a vote (tap again to take it back). */
+  function voteFor(v) {
+    if (state.tripSpot) return;
+    const mine = state.tally && state.tally.places.find((p) => p.voters.includes(state.party.me.id));
+    const same = mine && mine.key === `${v.lat.toFixed(5)},${v.lon.toFixed(5)}`;
+    state.party.update({ pick: same ? null : { lat: v.lat, lon: v.lon, name: v.name, at: Date.now() } }, { urgent: true });
+    tripUI.sync();
+  }
+  /** Votes changed (null while a trip is running). Once everyone has voted, every phone shows the winner. */
+  function onVotes(t) {
+    state.tally = t;
+    const w = t && t.complete ? t.winner : null;
+    if ((w ? w.key : '') !== state.voteWinner) {
+      state.voteWinner = w ? w.key : '';
+      if (t) {
+        state.venue = w ? { name: w.name, node: state.g.nearestNode(w.lat, w.lon) } : null;
+        if (state.friends.length >= 2 && !state.anim) recalc({ full: true });
+        if (w) toast(`${t.tied ? 'Tie: the coin flip picked' : 'The party chose'} ${w.name}`, 5000);
+      }
+    }
+    if (!$('suggest').hidden) renderVenues();
+  }
+  $('backToFair').onclick = () => { state.venue = null; $('backToFair').hidden = true; recalc({ full: true }); renderVenues(); doneStatus(); };
   $('radius').oninput = renderVenues;
   $('suggestClose').onclick = hideSuggest;
   $('showPlaces').onclick = showSuggest;
@@ -849,7 +893,7 @@
     return r ? r.metres : Infinity;
   }
   const tripUI = window.JadwalTripUI.create({
-    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace,
+    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, onVotes,
     byHand: () => !$('partyGps').checked,
     haversine: GraphLib.haversine, directions: (r) => A.directions(state.g, r),
     colour: (i) => COLORS[i % COLORS.length].hex,
@@ -895,7 +939,7 @@
     if (state.party) leaveParty({ quiet: true });
     stopAnim(); stopRide(); stopNav(); clearResult();
     for (const f of [...state.friends]) removeFriend(f, { silent: true });
-    state.partyFirstFit = true;
+    state.partyFirstFit = true; state.venue = null; state.tally = null; state.voteWinner = '';
     state.party = new PartyLib.Party({
       code, me: { name, mode }, leader,
       onChange: onPartyChange,
@@ -993,7 +1037,7 @@
     if (!state.party) return;
     stopAnim(); tripUI.detach(); state.tripSpot = null;
     clearTimeout(partyRecalcTimer); partyRecalcTimer = 0;
-    state.party.leave(); state.party = null; stopPartyGps();
+    state.party.leave(); state.party = null; stopPartyGps(); state.venue = null; state.tally = null; state.voteWinner = '';
     for (const f of [...state.friends]) removeFriend(f, { silent: true });
     $('partyIdle').hidden = false; $('partyLive').hidden = true;
     clearResult(); renderFriends(); afterFriendsChanged();

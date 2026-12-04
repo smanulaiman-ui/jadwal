@@ -42,6 +42,34 @@
       remaining: majority && !all ? Math.max(0, deadline - now) : 0 };
   }
 
+  function hash(text) {                       // FNV-1a with a final mix
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    return (h ^ (h >>> 13)) >>> 0;
+  }
+  /**
+   * Votes on places: each member's `pick` {lat, lon, name, at}. Most votes wins; a tie is settled by a "coin flip"
+   * that every phone works out identically (from the party code and when the tied votes were cast).
+   */
+  function tally(members, trip, seed) {
+    const places = new Map();
+    for (const m of members) {
+      const p = m.pick;
+      if (!p || !(p.at > (trip.endedAt || 0)) || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
+      const key = `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+      if (!places.has(key)) places.set(key, { key, lat: p.lat, lon: p.lon, name: String(p.name || 'Place').slice(0, 60), voters: [], times: [] });
+      const place = places.get(key);
+      place.voters.push(m.id); place.times.push(p.at);
+    }
+    const list = [...places.values()].sort((a, b) => b.voters.length - a.voters.length || (a.key < b.key ? -1 : 1));
+    const top = list.filter((p) => p.voters.length === list[0].voters.length);
+    const tied = top.length > 1;
+    const flip = tied ? hash(`${seed}|${top.map((p) => p.key + ':' + p.times.slice().sort().join(',')).join('|')}`) % top.length : 0;
+    const voted = list.reduce((n, p) => n + p.voters.length, 0);
+    return { places: list, winner: top[flip] || null, tied, voted, total: members.length, complete: members.length >= 2 && voted === members.length };
+  }
+
   /** Members who left less than 5 min ago: everyone waits for them. */
   function waitingRejoin(left, trip, now) {
     return left.filter((l) => !trip.removed.includes(l.id) && l.at + RULES.rejoinMs > now)
@@ -111,7 +139,7 @@
     return true;
   }
 
-  const api = { RULES, emptyTrip, mergeTrip, isOnline, readiness, waitingRejoin, requests, openRequest, nextLeader, electionDelay, driftTracker, stepDrift };
+  const api = { RULES, emptyTrip, mergeTrip, isOnline, readiness, tally, waitingRejoin, requests, openRequest, nextLeader, electionDelay, driftTracker, stepDrift };
   root.JadwalTrip = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

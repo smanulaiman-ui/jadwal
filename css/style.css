@@ -220,6 +220,10 @@ input[type=range] { accent-color: var(--blue); width: 130px; }
 .card .kind { text-transform: capitalize; }
 .card button { margin-top: auto; height: 32px; border: none; border-radius: 9px; background: rgba(10,132,255,.18); color: var(--blue); font-weight: 600; font-size: 14px; cursor: pointer; }
 .card.chosen button { background: var(--blue); color: #fff; }
+.card button:disabled { opacity: .4; cursor: default; }
+.card .votes { display: flex; align-items: center; font-size: 12px; font-weight: 600; color: var(--label2); }
+.card .votes i { width: 18px; height: 18px; margin-right: -4px; border-radius: 50%; border: 2px solid var(--cell); display: grid; place-items: center; font-style: normal; font-size: 9px; color: #fff; }
+.card .votes i:last-of-type { margin-right: 6px; }
 .cards .empty { color: var(--label2); font-size: 14px; padding: 6px 0 10px; }
 .suggest-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px 0; font-size: 13px; color: var(--label2); }
 .radius { display: flex; align-items: center; gap: 8px; }

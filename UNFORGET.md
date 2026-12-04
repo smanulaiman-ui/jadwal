@@ -16,7 +16,7 @@ Release: the release/milestone tag it must land in, or `backlog`. `demo` = the l
 | U-012 | 2026-12-05 | audit | Free relay allows ~250 messages a day per network: long trips or many phones on one Wi-Fi can exhaust it | js/party.js | H | M | H | M | demo |
 | U-013 | 2026-12-05 | audit | Test a party trip on real phones with real GPS and the real ntfy.sh relay (only simulated so far) | whole app | H | L | H | S | demo |
 | U-014 | 2026-12-05 | plan | Trip does not end by itself when everyone has arrived; only the leader can end it | js/tripui.js | L | L | L | S | backlog |
-| U-015 | 2026-12-05 | audit | Confirm choices made while building: leader who presses Leave hands over after 5 min; leader's chosen place becomes the spot; a relocation goes to the fair point | js/trip.js, js/tripui.js | M | L | L | S | demo |
+| U-015 | 2026-12-05 | audit | Confirm choices made while building: leader who presses Leave hands over after 5 min; a relocation goes to the fair point | js/trip.js, js/tripui.js | M | L | L | S | demo |
 | U-016 | 2026-12-05 | audit | 4-letter party codes (about 280,000) can be guessed on the public relay, exposing live locations; lengthen before real-world use | js/party.js newCode | L | L | M | S | backlog |
 | U-018 | 2026-12-05 | audit | Two relays: test on real phones (leave and return to the app, one relay blocked). Phones that each reach only a different relay cannot see each other | js/relay.js, js/party.js | H | L | H | S | demo |
 

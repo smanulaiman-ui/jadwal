@@ -198,6 +198,18 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   B.$('endTrip').onclick(); await advance(5000);
   ok(A.trip.status === 'lobby' && B.trip.status === 'lobby' && !A.nav && !B.nav && /0 of 2/.test(A.$('tripMain').textContent), 'the leader ends the trip; ready flags reset');
 
+  console.log('-- voting on a place');
+  const later = B.trip.endedAt + 1;
+  A.party.update({ pick: { lat: 33.70, lon: 73.05, name: 'Cafe X', at: later } }, { urgent: true }); await advance(3000);
+  ok(/1 of 2 voted · leading: Cafe X/.test(B.$('tripSub').textContent), 'a vote shows on the other phone: ' + B.$('tripSub').textContent);
+  ok(B.toasts.some((t) => /Ali voted for Cafe X/.test(t)), 'and is announced');
+  B.party.update({ pick: { lat: 33.68, lon: 73.05, name: 'Cafe Y', at: later + 1 } }, { urgent: true }); await advance(3000);
+  const flip = A.$('tripSub').textContent;
+  ok(/2 of 2 voted · tie, coin flip: Cafe [XY]/.test(flip) && flip === B.$('tripSub').textContent, 'a tie gives both phones the same coin flip: ' + flip);
+  const winner = flip.slice(-6);
+  A.ready(); await advance(2000); B.ready(); await advance(15000);
+  ok(A.trip.status === 'going' && A.trip.spot.name === winner && same(A, B), 'the trip goes to the winning place: ' + A.trip.spot.name);
+
   console.log(`\nAll ${checks} party-flow checks passed ✔`);
   process.exit(0);
 })().catch((e) => { console.error('\n✘ ' + e.message); process.exit(1); });

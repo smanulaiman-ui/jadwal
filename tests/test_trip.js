@@ -73,6 +73,20 @@ test('drift: more than 5 km farther than the closest approach; GPS needs two upd
   assert.strictEqual(T.stepDrift(h, 1000, true), false);
   assert.strictEqual(T.stepDrift(h, 6100, true), true);                                // a hand-moved pin asks at once
 });
+test('place votes: majority wins, a tie is a coin flip every phone agrees on', () => {
+  const pick = (name, lat, at = 100) => ({ lat, lon: 73, name, at });
+  const ms = [m('a', { pick: pick('X', 33.7) }), m('b', { pick: pick('Y', 33.6) }), m('c', { pick: pick('Y', 33.6) })];
+  let t = T.tally(ms, {}, 'abcd');
+  assert.strictEqual(t.winner.name, 'Y'); assert.strictEqual(t.tied, false); assert.strictEqual(t.complete, true);
+  const two = ms.slice(0, 2), won = new Set();
+  assert.strictEqual(T.tally(two, {}, 'abcd').tied, true);
+  assert.strictEqual(T.tally(two, {}, 'abcd').winner.key, T.tally([...two].reverse(), {}, 'abcd').winner.key);
+  for (let at = 1; at <= 40; at++) won.add(T.tally([m('a', { pick: pick('X', 33.7, at) }), m('b', { pick: pick('Y', 33.6, at + 7) })], {}, 'abcd').winner.name);
+  assert.strictEqual(won.size, 2);                                          // either side can win the flip
+  t = T.tally(ms, { endedAt: 100 }, 'abcd');                                // votes from the last trip do not count
+  assert.strictEqual(t.winner, null); assert.strictEqual(t.voted, 0);
+  assert.strictEqual(T.tally([m('a', { pick: { lat: 'x', lon: 73, at: 5 } }), m('b')], {}, 'abcd').voted, 0);
+});
 test('only one phone acts first: the leader, then by id', () => {
   const ms = [m('a'), m('b'), m('c')];
   assert.strictEqual(T.electionDelay(ms, { leader: 'c' }, 'c', NOW), 0);

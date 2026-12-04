@@ -11,7 +11,7 @@
     const { state, $, svg, esc, fmtKm, fmtMin, map, haversine } = ctx;
     let u = null, timer = 0;
     const fresh = () => ({ attachedAt: Date.now(), spotKey: '', status: 'lobby', leader: null, dueAt: 0, approved: null,
-      leadAt: 0, drift: null, lastPos: null, driftAsk: false, confirmRemove: null, afterRemove: null, nav: false,
+      leadAt: 0, drift: null, lastPos: null, driftAsk: false, confirmRemove: null, voteKey: undefined, votesSeen: new Set(), afterRemove: null, nav: false,
       follow: true, arrived: false, joinedNav: false, cardKey: '', promptKey: '' });
 
     const P = () => state.party;
@@ -32,8 +32,9 @@
     }
     /** Lock a meetup spot (at the start, or when it moves). */
     function lockSpot({ start = false } = {}) {
-      const members = P().list(), lead = P().members.get(P().trip.leader);
-      const s = ctx.computeSpot(start && lead ? lead.pick : null);
+      const members = P().list();
+      const voted = start ? T.tally(members, P().trip, P().code).winner : null;
+      const s = (voted && ctx.computeSpot(voted)) || ctx.computeSpot(null);
       if (!s) return false;
       const now = Date.now();
       P().setTrip({ status: 'going', spot: { lat: s.lat, lon: s.lon, name: s.name }, eta: s.eta, at: now,
@@ -100,7 +101,7 @@
           if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
         } else {
           stopNav(); u.drift = null; u.afterRemove = null;
-          party.update({ ready: 0, move: null, votes: {} }, { urgent: true });
+          party.update({ ready: 0, move: null, votes: {}, pick: null }, { urgent: true });
           ctx.toast('Trip ended');
         }
       }
@@ -142,18 +143,34 @@
         if (fresh && now - a.since >= delay) { lockSpot(); return; }
       } else u.approved = null;
 
+      shareVotes(members, trip);
       renderCard(members, left, now);
       renderPrompt(members, req, now);
       renderBanner();
+    }
+
+    /* ---------------- place votes: tell the map screen when they change ---------------- */
+    function shareVotes(members, trip) {
+      const t = T.tally(members, trip, P().code), going = trip.status === 'going';
+      const key = JSON.stringify([going, t.total, t.winner && t.winner.key, t.places.map((p) => [p.key, p.voters])]);
+      if (key === u.voteKey) return;
+      for (const p of t.places) for (const id of p.voters) {
+        const seen = id + '>' + p.key;
+        if (u.voteKey !== undefined && !going && id !== P().me.id && !u.votesSeen.has(seen)) ctx.toast(`${nameOf(id)} voted for ${p.name}`, 4000);
+        u.votesSeen.add(seen);
+      }
+      u.voteKey = key;
+      if (ctx.onVotes) ctx.onVotes(going ? null : t);
     }
 
     /* ---------------- ready-up / trip card ---------------- */
     function renderCard(members, left, now) {
       const party = P(), trip = party.trip, going = trip.status === 'going', leading = isLeader();
       const r = T.readiness(members, trip, now), waiting = going ? T.waitingRejoin(left, trip, now) : [];
-      const lead = party.members.get(trip.leader), pick = !going && lead && lead.pick;
+      const t = going ? null : T.tally(members, trip, party.code);
+      const pick = t && t.winner && `${t.voted} of ${t.total} voted · ${t.tied ? 'tie, coin flip: ' : t.complete ? 'chosen: ' : 'leading: '}${t.winner.name}`;
       const key = JSON.stringify([trip.status, trip.leader, members.map((m) => [m.id, m.name, m.ready > (trip.endedAt || 0), T.isOnline(m, now)]),
-        waiting.map((w) => w.id), iAmReady(), pick && pick.name]);
+        waiting.map((w) => w.id), iAmReady(), pick]);
       $('tripCard').hidden = false;
       if (key !== u.cardKey) {
         u.cardKey = key;
@@ -187,7 +204,8 @@
         if (r.total < 2) sub = 'Invite a friend to get started';
         else if (r.majority && !r.all) { main = 'Waiting for the rest'; sub = `${r.ready} of ${r.total} ready · starts when the timer ends`; frac = r.remaining / T.RULES.countdownMs; }
         else if (r.all) sub = members.filter((m) => m.lat != null).length < 2 ? 'Waiting for locations' : 'Starting…';
-        else sub = pick ? `Leader picked ${pick.name}` : 'Starts when more than half are ready';
+        else sub = pick || 'Starts when more than half are ready';
+        if (pick && r.majority && !r.all) sub = pick;
       }
       $('tripMain').textContent = main; $('tripSub').textContent = sub;
       const ring = $('tripRing'); ring.hidden = frac === null;

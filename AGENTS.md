@@ -74,6 +74,8 @@ University group project.
 14. **Trip rules** (decided by the user; change only on request): the spot is locked once navigation starts. The ONLY way
     to move it without approval from all members (silent ones included) is the party leader's choice right after removing
     someone. All shared actions require `party.connected()` so a cut-off phone never acts for the others.
+    Before a trip, members vote on a nearby place (`pick`); most votes wins, a tie is a coin flip every phone computes
+    identically (`tally` in trip.js), no votes means the fair point.
     Shared state travels on the normal member message (`tr`, higher `rev` wins).
 15. **Testing on the user's PC**: never run several browsers. At most one headless browser at a time, no GPU, limited
     cores, total CPU/RAM under 80%, closed afterwards. Prefer the Node simulations.

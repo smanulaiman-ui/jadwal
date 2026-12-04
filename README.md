@@ -17,6 +17,7 @@ trip as short as possible.
 
 **Party mode**
 - Friends join from their own phones with a link or 4-letter code, and share live locations
+- Vote on a café or restaurant: most votes wins, and a tie is settled by a coin flip
 - The meetup updates as people join or move
 - Everyone taps ready; once more than half are ready, a countdown starts the trip
 - The spot locks and each phone gets turn-by-turn directions
