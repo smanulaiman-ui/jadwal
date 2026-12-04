@@ -829,13 +829,27 @@
     if (spot) { recalc({ full: true }); fitResult(); }
     else { $('simulate').disabled = !state.shown; $('navigate').disabled = !state.shown; if (state.friends.length >= 2) recalc({ full: true }); }
   }
+  /** The search race every phone plays when a trip starts; done() runs once it is over or interrupted. */
+  function playRace(done) {
+    if (!$('showAnim').checked || state.friends.length < 2 || document.visibilityState !== 'visible') return done();
+    peekOnMobile();
+    run('sequential', () => { state.anim = setTimeout(() => run('simultaneous'), 900); });
+    const watch = setInterval(() => {
+      if (state.anim) return;
+      clearInterval(watch);
+      setTimeout(() => {
+        if (state.tripSpot) { recalc({ full: true }); fitResult(); }    // back to the locked spot
+        done();
+      }, 1200);
+    }, 300);
+  }
   const myIndex = () => state.friends.findIndex((f) => f.me);
   function roadMetres(pid) {
     const i = state.friends.findIndex((f) => f.pid === pid), r = i >= 0 && state.routes[i];
     return r ? r.metres : Infinity;
   }
   const tripUI = window.JadwalTripUI.create({
-    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres,
+    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace,
     byHand: () => !$('partyGps').checked,
     haversine: GraphLib.haversine, directions: (r) => A.directions(state.g, r),
     colour: (i) => COLORS[i % COLORS.length].hex,
@@ -934,7 +948,7 @@
   function onPartyChange(members, why) {
     if (!state.party || !state.g) return;
     const located = members.filter((m) => m.lat != null && inArea(m.lat, m.lon)).slice(0, MAX_FRIENDS);
-    const keep = new Set(located.map((m) => m.id));
+    const keep = new Set(located.map((m) => m.id)), before = state.friends.length;
     for (const f of [...state.friends]) if (!keep.has(f.pid)) removeFriend(f, { silent: true });
     let structural = false;
     located.forEach((m, idx) => {
@@ -948,6 +962,8 @@
       f.color = COLORS[idx];
     });
     state.friends.sort((a, b) => located.findIndex((m) => m.id === a.pid) - located.findIndex((m) => m.id === b.pid));
+    // a running animation indexes the friend list: stop it if people came or went
+    if (state.anim && (structural || state.friends.length !== before)) { stopAnim(); flood.clear(); }
     renderFriends();
     const waiting = members.length - located.length;
     setPartyInfo(`${members.length} in the party${waiting ? ` · ${waiting} waiting for location` : ''}`);
@@ -975,7 +991,7 @@
   }
   function leaveParty({ quiet = false } = {}) {
     if (!state.party) return;
-    tripUI.detach(); state.tripSpot = null;
+    stopAnim(); tripUI.detach(); state.tripSpot = null;
     clearTimeout(partyRecalcTimer); partyRecalcTimer = 0;
     state.party.leave(); state.party = null; stopPartyGps();
     for (const f of [...state.friends]) removeFriend(f, { silent: true });

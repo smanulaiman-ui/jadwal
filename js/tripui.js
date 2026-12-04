@@ -4,6 +4,7 @@
   'use strict';
   const T = root.JadwalTrip;
   const SETTLE_MS = 3000;            // let the relay replay arrive before acting on the member list
+  const INTRO_MS = 60000;          // how recent a trip start still gets the animation
   const MOVE_WAIT_MS = 15000;        // after approval, wait this long for a fresh location before recalculating
 
   function create(ctx) {
@@ -88,7 +89,12 @@
         ctx.setSpot(key ? trip.spot : null);
         if (key && !was) {
           u.drift = null; u.joinedNav = false;
-          if (iAmReady()) startNav(); else ctx.toast('Navigation started. Tap "I\'m ready" to join.', 6000);
+          const shown = u, go = () => {
+            if (u !== shown || u.spotKey !== key) return;          // left, or the trip changed meanwhile
+            if (iAmReady()) startNav(); else ctx.toast('Navigation started. Tap "I\'m ready" to join.', 6000);
+          };
+          // a trip that has only just started opens with the search animation; a phone joining later skips it
+          if (ctx.playRace && now - trip.startedAt < INTRO_MS) ctx.playRace(go); else go();
         } else if (key) {
           ctx.toast(`New meetup spot: ${trip.spot.name}`, 6000);
           if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
