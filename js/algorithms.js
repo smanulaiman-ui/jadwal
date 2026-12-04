@@ -74,6 +74,7 @@
   /** How each way of travelling is modelled (speeds in km/h). */
   const MODES = {
     car:  { label: 'Car',     startDelay: 0 },
+    moto: { label: 'Bike',    startDelay: 0, maxKph: 60 },   // motorbike: filters through traffic, barred from motorways
     bus:  { label: 'Bus',     startDelay: 480, busKph: 20, walkKph: 4.8 }, // ~8 min wait; walk to the main road
     walk: { label: 'On foot', startDelay: 0,   walkKph: 4.8 },
   };
@@ -83,7 +84,8 @@
    * Per-road cost model (seconds). hazards: Map(segId -> {type, factor?}):
    *   block = closed (Infinity) · jam = 3x + 2 min · checkpoint = 1.5x + 7 min ·
    *   congestion = typical hotspot, x factor · security = x factor + 20 s (Red Zone style pickets).
-   * traffic: { peak: bool } rush hour slows arterial roads. mode: 'car' | 'bus' | 'walk'.
+   * traffic: { peak: bool } rush hour slows arterial roads. mode: 'car' | 'moto' | 'bus' | 'walk'.
+   * Motorbikes feel half of a jam's or hotspot's slowdown and 40% of rush hour's.
    */
   function buildCosts(g, hazards, traffic = {}, mode = 'car') {
     const cost = new Float64Array(g.S);
@@ -95,13 +97,17 @@
       if (mode === 'walk') t = g.segLen[s] / (M.walkKph / 3.6) * (cls === 0 ? 1.5 : 1); // motorways: detour to a crossing
       else if (mode === 'bus') t = BUS_ROAD[cls] ? g.segLen[s] / (Math.min(g.segSpeed[s], M.busKph) / 3.6)
         : g.segLen[s] / (M.walkKph / 3.6);
+      else if (mode === 'moto') t = g.segLen[s] / (Math.min(g.segSpeed[s], M.maxKph) / 3.6) * (cls === 0 ? 8 : 1); // motorway: not allowed
       else t = g.segLen[s] / (g.segSpeed[s] / 3.6);
       if (peakMult && (mode === 'car' || (mode === 'bus' && BUS_ROAD[cls]))) t *= peakMult[cls];
+      else if (peakMult && mode === 'moto') t *= 1 + (peakMult[cls] - 1) * 0.4;
       cost[s] = t;
     }
     if (hazards) for (const [s, h] of hazards) {
       if (h.type === 'block') cost[s] = Infinity;                            // closed for everyone
       else if (mode === 'walk') continue;                                    // traffic doesn't slow walkers
+      else if (mode === 'moto' && h.type === 'jam') cost[s] = cost[s] * 2 + 60;
+      else if (mode === 'moto' && h.type === 'congestion') cost[s] *= 1 + ((h.factor || 1.8) - 1) * 0.5;
       else if (h.type === 'jam') cost[s] = cost[s] * 3 + 120;                // 3x slower + 2 min
       else if (h.type === 'checkpoint') cost[s] = cost[s] * 1.5 + 420;       // ~7 min stop
       else if (h.type === 'congestion') cost[s] *= h.factor || 1.8;          // known daily hotspot

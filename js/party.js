@@ -7,7 +7,7 @@
  * No server of our own: every phone runs the same fair-point search on the same member list,
  * so everyone sees the same answer.
  *
- * Message: { v:1, k:'m'|'bye', id, n:name, mode:'car'|'bus'|'walk', lat, lon, ts,
+ * Message: { v:1, k:'m'|'bye', id, n:name, mode:'car'|'moto'|'bus'|'walk', lat, lon, ts,
  *            ready?, move?, votes?, pick?, tr? }      tr = shared trip state (see js/trip.js)
  * Everything extra rides on the normal member message, so late joiners get it from the replay.
  * ntfy.sh allows about 250 messages a day per network, so location updates slow down during a trip.
@@ -113,7 +113,7 @@
       if (old && old.ts > m.ts) return;                       // out-of-order replay
       const lat = +m.lat, lon = +m.lon, hasLoc = isFinite(lat) && isFinite(lon) && m.lat !== null;
       const mine = m.id === this.me.id;
-      const rec = { id: m.id, name: String(m.n || 'Friend').slice(0, 24), mode: ['car', 'bus', 'walk'].includes(m.mode) ? m.mode : 'car',
+      const rec = { id: m.id, name: String(m.n || 'Friend').slice(0, 24), mode: ['car', 'moto', 'bus', 'walk'].includes(m.mode) ? m.mode : 'car',
         lat: hasLoc ? lat : null, lon: hasLoc ? lon : null, ts: +m.ts || Date.now(), seen: mine ? Date.now() : seen,
         ready: +m.ready || 0, move: m.move && m.move.id ? m.move : null, votes: m.votes || {}, pick: m.pick || null,
         joined: old ? old.joined : gone ? gone.joined : (+m.ts || Date.now()), me: mine };

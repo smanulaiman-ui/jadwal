@@ -50,7 +50,18 @@ for (let t = 0; t < 30; t++) {
   if (t < 6) console.log(`grid ${g.N} nodes, ${k} friends: longest trip ${(fast.longest / 60).toFixed(1)} min | ` +
     `work slow ${slow.work} vs fast ${fast.work} -> ${(100 * (1 - fast.work / slow.work)).toFixed(0)}% saved`);
 }
-// Transport-aware: each friend has their own mode (car / bus / on foot) and start delay.
+// Transport-aware: each friend has their own mode (car / motorbike / bus / on foot) and start delay.
+// motorbike model: same roads as a car, but jams hurt less, motorways hurt a lot, closures still close
+{
+  const g = syntheticCity(20, 5), seg = (cls) => { for (let s = 0; s < g.S; s++) if (g.segCls[s] === cls) return s; return -1; };
+  const s = [...Array(g.S).keys()].find((i) => g.segCls[i] !== 0);
+  const jam = new Map([[s, { type: 'jam' }]]), shut = new Map([[s, { type: 'block' }]]);
+  const car = A.buildCosts(g, jam, {}, 'car'), moto = A.buildCosts(g, jam, {}, 'moto');
+  const ok = moto[s] < car[s] && A.buildCosts(g, shut, {}, 'moto')[s] === Infinity && A.MODES.moto.startDelay === 0 &&
+    (seg(0) < 0 || A.buildCosts(g, null, {}, 'moto')[seg(0)] > A.buildCosts(g, null, {}, 'car')[seg(0)]);
+  if (!ok) { failures++; console.log('FAIL motorbike cost model'); } else console.log('Motorbike cost model ✔');
+}
+
 let mixedFail = 0;
 for (let t = 0; t < 20; t++) {
   const g = syntheticCity(50 + (t % 3) * 20, 101 + t * 17);
@@ -58,7 +69,7 @@ for (let t = 0; t < 20; t++) {
   const pick = () => { for (;;) { y = (y * 48271) % 2147483647; const n = y % g.N; if (g.inMain[n]) return n; } };
   const k = 2 + (t % 4);
   const sources = Array.from({ length: k }, pick);
-  const modes = sources.map((_, i) => ['car', 'bus', 'walk'][(i + t) % 3]);
+  const modes = sources.map((_, i) => ['car', 'bus', 'walk', 'moto'][(i + t) % 4]);
   const hazards = new Map();
   for (let h = 0; h < 30; h++) { y = (y * 48271) % 2147483647; hazards.set(y % g.S, { type: ['jam', 'congestion', 'security'][h % 3], factor: 1.7 }); }
   const costs = modes.map((m) => A.buildCosts(g, hazards, { peak: t % 2 === 0 }, m));
@@ -71,6 +82,6 @@ for (let t = 0; t < 20; t++) {
   }
 }
 failures += mixedFail;
-console.log(mixedFail ? `${mixedFail} mixed-transport FAILURES` : 'All 20 mixed car/bus/walk cities: simultaneous == sequential minimax ✔');
+console.log(mixedFail ? `${mixedFail} mixed-transport FAILURES` : 'All 20 mixed car/bike/bus/walk cities: simultaneous == sequential minimax ✔');
 console.log(failures ? `${failures} FAILURES` : 'All 30 random cities: simultaneous == sequential minimax ✔');
 process.exit(failures ? 1 : 0);

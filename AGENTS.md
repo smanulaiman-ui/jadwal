@@ -6,7 +6,7 @@ Deferred work, known gaps and ideas live in **`UNFORGET.md`** (one ledger: check
 
 ## What this is
 A static web app (no backend of our own, no build step, no API keys) that finds the **fairest** meetup point
-for 2–5 friends on Islamabad's real road network, taking into account **how each friend travels** (car / bus / on foot).
+for 2–5 friends on Islamabad's real road network, taking into account **how each friend travels** (car / motorbike / bus / on foot).
 Friends can drop pins on one device, or join a **party** from their own phones and share live locations.
 It **visualises** two graph-search strategies as a race (the single "Find Meetup Ping" button):
 
@@ -44,6 +44,7 @@ University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & 
    Libraries from CDNs: Leaflet 1.9.4 + MapLibre GL 4.7.1 (cdnjs), maplibre-gl-leaflet 0.0.22 (jsDelivr).
    Allowed key-less services: OpenStreetMap/Overpass, OpenFreeMap, ntfy.sh. CARTO basemaps now need a key: do not reintroduce them.
 2. **Edge weights are travel time in seconds**, set **only in `buildCosts`**:
+   - moto (shown as "Bike"): speed capped at 60 km/h, motorways ×8 (barred), jams `2× + 60 s`, half of a hotspot's and 40% of rush hour's slowdown.
    - car: `length / (speed/3.6)`; bus: main roads (classes 0–4, 7) at min(speed, 20 km/h), side streets walked at 4.8 km/h, start delay 480 s;
      walk: 4.8 km/h everywhere (motorway ×1.5), ignores traffic.
    - hazards: block = `Infinity` (everyone); jam = `3× + 120 s`; checkpoint = `1.5× + 420 s`; congestion = `× factor`; security = `× factor + 20 s`.

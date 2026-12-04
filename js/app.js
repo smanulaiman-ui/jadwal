@@ -11,8 +11,8 @@
     { name: 'Purple', hex: '#BF5AF2' }, { name: 'Green', hex: '#30D158' },
   ];
   const MAX_FRIENDS = 5;
-  const MODE_ORDER = ['car', 'bus', 'walk'];
-  const MODE_INFO = { car: { label: 'Car', icon: 'car' }, bus: { label: 'Bus', icon: 'bus' }, walk: { label: 'On foot', icon: 'walk' } };
+  const MODE_ORDER = ['car', 'moto', 'bus', 'walk'];
+  const MODE_INFO = { car: { label: 'Car', icon: 'car' }, moto: { label: 'Bike', icon: 'moto' }, bus: { label: 'Bus', icon: 'bus' }, walk: { label: 'On foot', icon: 'walk' } };
   const HAZARD_STYLE = {
     block: { color: '#FF453A', icon: 'xmark', label: 'Road closed', reach: 150 },
     checkpoint: { color: '#5E5CE6', icon: 'shield', label: 'Police stop (+7 min)', reach: 150 },

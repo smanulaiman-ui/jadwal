@@ -237,7 +237,7 @@ input[type=range] { accent-color: var(--blue); width: 130px; }
 .field input { flex: 1; border: none; background: none; outline: none; font-size: 16px; min-width: 0; }
 .field-label { margin: 16px 4px 7px; font-size: 13px; font-weight: 600; color: var(--label2); text-transform: uppercase; }
 .segmented { display: flex; padding: 2px; border-radius: 10px; background: var(--fill); }
-.segmented button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; height: 36px; border: none; background: none;
+.segmented button { flex: 1 1 auto; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 5px; height: 36px; border: none; background: none;
   border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer; color: var(--label); transition: background .2s; }
 .segmented button.active { background: #636366; box-shadow: 0 3px 8px rgba(0,0,0,.25); }
 .segmented svg { width: 17px; height: 17px; }
