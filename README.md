@@ -5,6 +5,12 @@ on the real road network, and watch why the smart algorithm does far less work t
 
 **Bahria University Islamabad · ICT · Fall 2026** · Usman Ahmed Sulaiman & Chasmaan Nadeem
 
+## Party trips
+- Everyone taps **I'm ready**; if more than half are ready, navigation starts after 2:30.
+- The meetup spot locks and each phone gets turn-by-turn directions.
+- Drifting far away asks to move the meetup; it moves only if everyone agrees.
+- The party leader can remove members and end the trip; leadership passes on if the leader is offline too long.
+
 ## Quick start (5 minutes)
 
 1. **Get the real Islamabad road data** (once, needs internet and Python 3.10+):

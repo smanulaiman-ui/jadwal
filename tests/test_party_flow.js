@@ -1,0 +1,203 @@
+/* node tests/test_party_flow.js
+ * Several simulated phones running the real party.js + trip.js + tripui.js against an in-memory relay with a
+ * fake clock: no browser, no network, and the 2:30 / 5 min / half-trip timers run at their real values. */
+const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
+const src = ['trip', 'party', 'tripui'].map((n) => new vm.Script(fs.readFileSync(path.join(__dirname, '..', 'js', n + '.js'), 'utf8'), { filename: n + '.js' }));
+
+/* ---- fake clock ---- */
+let now = 1_800_000_000_000, timerId = 1; const timers = new Map();
+const addTimer = (fn, ms, every) => { const id = timerId++; timers.set(id, { fn, at: now + (ms || 0), every: every ? ms : 0 }); return id; };
+const flush = () => new Promise((r) => setImmediate(r));
+async function advance(ms) {
+  const end = now + ms;
+  for (;;) {
+    await flush();
+    let next = null;
+    for (const [id, t] of timers) if (t.at <= end && (!next || t.at < next[1].at)) next = [id, t];
+    if (!next) break;
+    const [id, t] = next; now = Math.max(now, t.at);
+    if (t.every) t.at = now + t.every; else timers.delete(id);
+    t.fn();
+  }
+  now = end; await flush();
+}
+class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+
+/* ---- in-memory relay (like ntfy: replay, then live) ---- */
+const log = [], streams = new Set();
+const deliver = (es, line) => { if (!es.closed && !es.phone.offline) es.listeners.message?.({ data: line }); };
+
+/* ---- the little bit of DOM that tripui.js touches ---- */
+function el(id = '') {
+  const node = { id, children: [], dataset: {}, style: {}, hidden: false, textContent: '', className: '', onclick: null, _html: '', _sub: {},
+    classList: { add() {}, remove() {}, toggle() {} },
+    get innerHTML() { return this._html; }, set innerHTML(v) { this._html = v; this.children = []; this._sub = {}; },
+    appendChild(c) { this.children.push(c); return c; },
+    querySelector(sel) { if (sel === '.del' && !this._html.includes('icon-btn del')) return null; return (this._sub[sel] ||= el()); } };
+  return node;
+}
+
+function phone(name, { code, leader, lat, lon }) {
+  const els = new Map(), $ = (id) => { if (!els.has(id)) els.set(id, el(id)); return els.get(id); };
+  ['tripCard', 'tripPrompt', 'endTrip', 'tripRing', 'navBanner', 'navBar'].forEach((id) => ($(id).hidden = true));
+  const store = new Map(), p = { name, offline: false, toasts: [], nav: false, removedFromParty: false, spot: null };
+  const listeners = { addEventListener() {}, removeEventListener() {} };
+  const ctx = {
+    console, Math, JSON, Map, Set, Array, Object, String, Number, Promise, Uint8Array, isFinite, parseInt,
+    Date: FakeDate, setTimeout: (f, ms) => addTimer(f, ms), setInterval: (f, ms) => addTimer(f, ms, true),
+    clearTimeout: (id) => timers.delete(id), clearInterval: (id) => timers.delete(id),
+    crypto: require('crypto').webcrypto, navigator: {}, location: { hostname: 'example.test' },
+    localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) },
+    document: { ...listeners, visibilityState: 'visible', createElement: () => el() }, ...listeners,
+    fetch: async (url, opts) => {
+      if (p.offline) throw new TypeError('offline');
+      const line = JSON.stringify({ event: 'message', time: Math.floor(now / 1000), message: opts.body });
+      log.push(line); for (const es of streams) setImmediate(() => deliver(es, line));
+      return { ok: true, status: 200 };
+    },
+    EventSource: class {
+      constructor() { this.listeners = {}; this.phone = p; this.readyState = 1; streams.add(this);
+        const replay = log.slice(); setImmediate(() => replay.forEach((l) => deliver(this, l))); }
+      addEventListener(type, fn) { this.listeners[type] = fn; }
+      close() { this.closed = true; this.readyState = 2; streams.delete(this); }
+    },
+  };
+  ctx.window = ctx.globalThis = ctx; vm.createContext(ctx);
+  src.forEach((s) => s.runInContext(ctx));
+  const state = { g: {}, party: null };
+  const hav = (a, b, c, d) => Math.hypot((a - c) * 111000, (b - d) * 93000);
+  const located = () => state.party.list().filter((m) => m.lat != null);
+  const roadMetres = (id) => { const m = state.party.members.get(id), s = state.party.trip.spot; return m && s && m.lat != null ? 1.3 * hav(m.lat, m.lon, s.lat, s.lon) : Infinity; };
+  const ui = ctx.JadwalTripUI.create({
+    state, $, svg: () => '', esc: String, fmtKm: String, fmtMin: String, haversine: hav, roadMetres,
+    map: { on() {}, setView() {}, getZoom: () => 12 }, toast: (t) => p.toasts.push(t), colour: () => '#000',
+    computeSpot: (pick) => {
+      const ms = located(); if (!ms.length) return null;
+      const lat = pick ? pick.lat : ms.reduce((s, m) => s + m.lat, 0) / ms.length, lon = pick ? pick.lon : ms.reduce((s, m) => s + m.lon, 0) / ms.length;
+      return { lat, lon, name: pick ? pick.name : 'F-7', eta: 1200 };
+    },
+    setSpot: (s) => (p.spot = s), setNav: (on) => (p.nav = on), directions: () => [],
+    myRoute: () => (state.party ? { metres: roadMetres(state.party.me.id), seconds: 600 } : null),
+    leaveParty: () => { p.removedFromParty = true; ui.detach(); state.party.leave(); state.party = null; },
+  });
+  state.party = new ctx.JadwalParty.Party({ code, leader, me: { name, mode: 'car' }, onChange: () => ui.sync() });
+  Object.assign(p, {
+    $, state, ui,
+    join() { state.party.start(); ui.attach(); state.party.update({ lat, lon }, { urgent: true }); },
+    rejoin() { p.removedFromParty = false; state.party = new ctx.JadwalParty.Party({ code, me: { name, mode: 'car' }, onChange: () => ui.sync() }); p.join(); },
+    leave() { ui.detach(); state.party.leave(); state.party = null; },
+    move(a, b) { state.party.update({ lat: a, lon: b }, { urgent: true }); ui.onRoute(); },
+    ready() { $('readyBtn').onclick(); },
+    prompt: () => ($('tripPrompt').hidden ? '' : `${$('promptTitle').textContent} | ${$('promptText').textContent}`),
+    press(label) { const b = !$('tripPrompt').hidden && $('promptButtons').children.find((x) => x.textContent === label); assert.ok(b, `${name}: no "${label}" button in "${p.prompt()}"`); b.onclick(); },
+    removeButton(who) { const li = $('readyList').children.find((c) => c.innerHTML.includes(`>${who}<small>`) || c.innerHTML.includes(`>${who}<small`)); return li && li.querySelector('.del'); },
+  });
+  // live getters (Object.assign would copy their value once)
+  Object.defineProperties(p, { party: { get: () => state.party }, trip: { get: () => state.party.trip }, id: { get: () => state.party.me.id } });
+  return p;
+}
+
+let checks = 0;
+const ok = (cond, what) => { assert.ok(cond, what); checks++; console.log('✔ ' + what); };
+const spot = (p) => (p.trip.spot ? `${p.trip.spot.lat},${p.trip.spot.lon}@${p.trip.at}` : '');
+const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
+
+(async () => {
+  const code = 'testparty01';
+  const A = phone('Ali', { code, leader: true, lat: 33.72, lon: 73.06 });
+  const B = phone('Bina', { code, lat: 33.69, lon: 73.04 });
+  const C = phone('Chand', { code, lat: 33.66, lon: 73.06 });
+  for (const p of [A, B, C]) { p.join(); await advance(1000); }
+  await advance(5000);
+  ok([A, B, C].every((p) => p.party.list().length === 3 && p.trip.leader === A.id), 'three phones see each other; the creator leads');
+
+  console.log('\n-- ready-up');
+  A.ready(); await advance(2000);
+  ok(B.$('tripMain').textContent === '1 of 3 ready', 'ready status is shared');
+  B.ready(); await advance(2000);
+  ok(C.$('tripMain').textContent === 'Waiting for the rest' && /^2:2\d$/.test(C.$('tripClock').textContent), `majority starts the 2:30 countdown (${C.$('tripClock').textContent})`);
+  B.ready(); await advance(2000);
+  ok(C.$('tripMain').textContent === '1 of 3 ready', 'undo cancels the countdown');
+  B.ready(); await advance(140000);
+  ok(A.trip.status === 'lobby', 'nothing starts before 2:30');
+  await advance(15000);
+  ok([A, B, C].every((p) => p.trip.status === 'going') && same(A, B, C), 'after 2:30 every phone has the same locked spot');
+  ok(A.nav && B.nav && !C.nav, 'ready members navigate; the late one does not yet');
+  C.ready(); await advance(2000);
+  ok(C.nav, 'the late member joins navigation');
+
+  console.log('\n-- drifting and approval');
+  const s1 = spot(A);
+  C.move(33.69, 73.05); await advance(3000);
+  const drift = async (p, lat) => { p.move(lat, 73.2); await advance(3000); p.move(lat - 0.004, 73.2); await advance(3000); };
+  await drift(C, 33.55);
+  ok(/heading away/.test(C.prompt()), 'the drifting member is asked');
+  C.press('Move the meetup'); await advance(2000);
+  ok(/Notifying friends in party/.test(C.prompt()), 'requester sees "Notifying friends in party"');
+  ok(/wants to move/.test(A.prompt()) && /wants to move/.test(B.prompt()), 'everyone else is asked');
+  A.press('Move'); await advance(3000);
+  ok(spot(A) === s1 && /Bina/.test(C.prompt()), 'one approval is not enough; still waiting for Bina');
+  B.press('Move'); await advance(25000);
+  ok(spot(A) !== s1 && same(A, B, C), 'all approve: the new spot reaches every phone');
+  ok(!A.prompt() && !B.prompt() && !C.prompt(), 'prompts close');
+
+  console.log('\n-- one "no"');
+  const s2 = spot(A);
+  C.move(33.69, 73.05); await advance(3000);
+  await drift(C, 33.45);
+  C.press('Move the meetup'); await advance(2000);
+  B.press('Keep this spot'); await advance(5000);
+  ok(spot(A) === s2 && !A.prompt() && !C.prompt() && C.toasts.some((t) => /said no/.test(t)), 'one "no" keeps the spot and tells the requester');
+  C.move(33.69, 73.05); await advance(3000);
+
+  console.log('\n-- leaving');
+  C.leave(); await advance(5000);
+  ok(A.$('tripMain').textContent === 'Waiting for Chand to rejoin', 'others wait for the leaver');
+  await advance(200000);
+  ok(!A.prompt(), 'no question during the 5 minute window');
+  await advance(100000);
+  ok(/didn't rejoin/.test(A.prompt()) && /didn't rejoin/.test(B.prompt()), 'after 5 minutes the others are asked');
+  A.press('Keep this spot'); await advance(3000);
+  ok(spot(A) === s2 && !B.prompt(), '"keep" leaves the spot unchanged');
+
+  console.log('\n-- rejoin, then removed by the leader');
+  C.rejoin(); await advance(8000);
+  ok(A.party.list().length === 3 && C.trip.status === 'going', 'a leaver can rejoin and receives the trip');
+  ok(!B.removeButton('Chand') && A.removeButton('Chand'), 'only the leader can remove people');
+  A.removeButton('Chand').onclick(); await advance(1000);
+  ok(/Remove Chand/.test(A.prompt()), 'removal asks for confirmation');
+  A.press('Remove'); await advance(3000);
+  ok(C.removedFromParty && /You were removed/.test(C.prompt()), 'the removed member is told and taken out');
+  ok(/New meetup|new meetup/.test(A.prompt()), 'the leader is offered a new meetup or carry on');
+  const s3 = spot(A);
+  A.press('New meetup now'); await advance(3000);
+  ok(spot(A) !== s3 && same(A, B), 'the new spot applies without any vote');
+  C.rejoin(); await advance(10000);
+  ok(C.removedFromParty && A.party.list().length === 2, 'a removed member cannot silently rejoin');
+
+  console.log('\n-- offline leader');
+  A.offline = true;
+  await advance(9 * 60 * 1000);
+  ok(B.trip.leader === A.id, 'leader keeps the role at 9 of a 20 minute trip');
+  ok(/Ali is offline/.test(B.$('tripSub').textContent), 'others see that the leader is offline');
+  const s4 = spot(B);
+  await advance(3 * 60 * 1000);
+  ok(B.trip.leader === B.id, 'past half the trip the online member takes over');
+  ok(B.party.list().length === 2 && spot(B) === s4, 'the silent member is not dropped and the spot stays');
+  A.offline = false; A.party.wake(); await advance(5000);
+  ok(A.trip.leader === B.id && same(A, B), 'the old leader returns as a normal member');
+
+  console.log('\n-- a phone that loses its own signal');
+  A.offline = true;                               // A is not the leader now
+  await advance(15 * 60 * 1000);
+  ok(A.trip.leader === B.id, 'a cut-off phone does not make itself leader');
+  A.offline = false; A.party.wake(); await advance(5000);
+  ok(B.trip.leader === B.id && A.trip.leader === B.id && same(A, B), 'and it rejoins cleanly');
+
+  console.log('\n-- ending the trip');
+  B.$('endTrip').onclick(); await advance(5000);
+  ok(A.trip.status === 'lobby' && B.trip.status === 'lobby' && !A.nav && !B.nav && /0 of 2/.test(A.$('tripMain').textContent), 'the leader ends the trip; ready flags reset');
+
+  console.log(`\nAll ${checks} party-flow checks passed ✔`);
+  process.exit(0);
+})().catch((e) => { console.error('\n✘ ' + e.message); process.exit(1); });

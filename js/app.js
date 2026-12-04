@@ -32,6 +32,7 @@
     costs: [], offsets: [], routes: [], routeLayer: null, meetMarker: null, activeConds: [],
     hazards: new Map(), hazardSeq: 1, segHazard: new Map(),
     anim: null, ride: null, nav: null, venueLayer: null, nextId: 1, party: null, partyWatch: null,
+    tripSpot: null,          // { node, name } while a party trip has a locked meetup spot
   };
 
   /* ---------------- helpers ---------------- */
@@ -242,12 +243,12 @@
     updateHash();
   }
   function renderFriends() {
-    const ul = $('friends'); ul.innerHTML = '';
+    const ul = $('friends'), seen = new Set([...ul.children].map((li) => li.dataset.id)); ul.innerHTML = '';
     const inParty = !!state.party;
     state.friends.forEach((f, i) => {
       f.marker.setIcon(pinIcon(f));
       const mine = !inParty || f.me;
-      const li = document.createElement('li'); li.className = 'friend';
+      const li = document.createElement('li'); li.className = 'friend' + (seen.has(String(f.id)) ? '' : ' enter'); li.dataset.id = f.id;
       li.innerHTML = `<span class="avatar" style="background:${f.color.hex}">${initial(f.name)}</span>
         <span class="who"><input class="name" value="${escapeHtml(f.name)}" aria-label="Friend ${i + 1} name" ${mine ? '' : 'readonly'}>
           <span class="where">${f.me ? 'You · ' : ''}${escapeHtml(f.where)}</span></span>
@@ -332,17 +333,18 @@
   let slowTimer = 0;
   /** Recalculate without animation (pin moved, mode changed, party update, conditions, venue chosen). */
   function recalc({ full = false } = {}) {
-    if (state.friends.length < 2 || !state.g) return;
+    const fixed = state.tripSpot || state.venue;
+    if (state.friends.length < (state.tripSpot ? 1 : 2) || !state.g) return;
     stopAnim(); flood.clear();
     const g = state.g, { costs, offsets } = currentCosts(), sources = state.friends.map((f) => f.node);
     // mid-ride the destination is locked in: just reroute the moving cars around the change
     if (state.ride) { rerouteRiders(); return; }
     let res;
-    if (state.venue) res = A.toTarget(g, sources, state.venue.node, costs, offsets);
+    if (fixed) res = A.toTarget(g, sources, fixed.node, costs, offsets);
     else { res = A.simultaneous(g, sources, costs, { record: false, offsets }); state.fast = res; }
     showResult(res, { keepVenues: !!state.venue });
     clearTimeout(slowTimer);
-    if (!state.venue) {
+    if (!fixed) {
       // the exhaustive search is only needed for the comparison numbers: do it when the user pauses
       slowTimer = setTimeout(() => {
         state.slow = A.sequential(g, sources, costs, { record: false, offsets });
@@ -427,14 +429,15 @@
       state.meetMarker = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="meet"><div class="core"></div></div>', iconSize: [46, 46], iconAnchor: [23, 23] }), zIndexOffset: 1000 })
         .on('click', showSuggest).addTo(map);
     } else slideMarker(state.meetMarker, ll);
-    state.meetMarker.bindTooltip(state.venue ? `Meet at ${escapeHtml(state.venue.name)}` : 'Fairest meetup point', { direction: 'top', offset: [0, -18] });
+    const fixed = state.tripSpot || state.venue;
+    state.meetMarker.bindTooltip(fixed ? `Meet at ${escapeHtml(fixed.name)}` : 'Fairest meetup point', { direction: 'top', offset: [0, -18] });
     $('resultCard').hidden = false;
-    $('meetName').textContent = state.venue ? state.venue.name : `Near ${placeName(ll[0], ll[1])}`;
-    $('meetSub').textContent = state.venue ? 'Your chosen place' : 'Fairest spot: the longest trip is as short as possible';
+    $('meetName').textContent = fixed ? fixed.name : `Near ${placeName(ll[0], ll[1])}`;
+    $('meetSub').textContent = state.tripSpot ? 'Locked for this trip' : state.venue ? 'Your chosen place' : 'Fairest spot: the longest trip is as short as possible';
     renderStats(res);
     renderTrips();
     if (!keepVenues && !$('suggest').hidden) renderVenues();
-    $('simulate').disabled = false; $('navigate').disabled = false;
+    $('simulate').disabled = !!state.tripSpot; $('navigate').disabled = !!state.tripSpot;
     renderDirections();
   }
   function slideMarker(marker, to) {
@@ -486,7 +489,7 @@
         <div class="bar"><b>All-at-once</b><div class="track"><div class="fill" style="width:${(100 * state.fast.work / state.slow.work).toFixed(1)}%;background:#30D158"></div></div><span>${fmtInt(state.fast.work)}</span></div>
         <div class="note">One-by-one searches the whole city once per friend, then compares. All-at-once grows every friend's search together and stops at the first spot all of them reach: the same fair answer with ${saved.toFixed(0)}% less work. Each friend's search uses their own travel mode.</div>`;
       cmp.hidden = false;
-    } else if (state.venue) { $('statSaved').textContent = '—'; cmp.hidden = true; }
+    } else if (state.venue || state.tripSpot) { $('statSaved').textContent = '—'; cmp.hidden = true; }
   }
   function renderTrips() {
     const ul = $('trips'); ul.innerHTML = '';
@@ -636,7 +639,9 @@
   }
   function showSuggest() {
     if (state.target < 0) return;
-    $('suggest').hidden = false; renderVenues();
+    const box = $('suggest');
+    if (box.hidden) { box.classList.add('fresh'); setTimeout(() => box.classList.remove('fresh'), 900); }   // cards animate in once
+    box.hidden = false; renderVenues();
     if (mobileMQ.matches) setSheet('peek');
   }
   function hideSuggest() { $('suggest').hidden = true; if (!state.venue) state.venueLayer.clearLayers(); }
@@ -644,9 +649,10 @@
     state.venue = { name: v.name, node: state.g.nearestNode(v.lat, v.lon) };
     $('backToFair').hidden = false;
     recalc({ full: true }); renderVenues();
+    if (state.party && tripUI.leading()) { state.party.update({ pick: { lat: v.lat, lon: v.lon, name: v.name } }, { urgent: true }); toast('Shared with the party: the trip will go here.'); }
     setStatus(`Meeting at ${v.name} · longest trip ${fmtMin(state.shown.longest)}`, 'ok');
   }
-  $('backToFair').onclick = () => { state.venue = null; $('backToFair').hidden = true; recalc({ full: true }); renderVenues(); doneStatus(); };
+  $('backToFair').onclick = () => { if (state.party) state.party.update({ pick: null }, { urgent: true }); state.venue = null; $('backToFair').hidden = true; recalc({ full: true }); renderVenues(); doneStatus(); };
   $('radius').oninput = renderVenues;
   $('suggestClose').onclick = hideSuggest;
   $('showPlaces').onclick = showSuggest;
@@ -791,6 +797,7 @@
   }
   function stopNav() {
     if (!state.nav) return;
+    if (state.nav.party) return;
     navigator.geolocation.clearWatch(state.nav.watch); state.nav = null; syncWakeLock();
     setRowLabel($('navigate'), 'Navigate Me'); $('directions').innerHTML = '';
   }
@@ -803,6 +810,43 @@
     const f = addFriend(c.lat, c.lng);
     if (f) toast(`${f.name} added at the map centre. Drag the pin to their spot.`);
   };
+
+  /* ---------------- party trip: locked spot, ready-up, navigation (screens in tripui.js) ---------------- */
+  /** The meetup for everyone right now (or the leader's chosen place). */
+  function computeSpot(pick) {
+    if (state.friends.length < 1) return null;
+    const g = state.g, { costs, offsets } = currentCosts(), sources = state.friends.map((f) => f.node);
+    const res = pick ? A.toTarget(g, sources, g.nearestNode(pick.lat, pick.lon), costs, offsets)
+      : A.simultaneous(g, sources, costs, { record: false, offsets });
+    if (res.meet < 0 || !isFinite(res.longest)) return null;
+    const lat = g.lat[res.meet], lon = g.lon[res.meet];
+    return { lat: pick ? pick.lat : lat, lon: pick ? pick.lon : lon, name: pick ? pick.name : placeName(lat, lon), eta: Math.round(res.longest) };
+  }
+  function setSpot(spot) {
+    stopAnim(); stopRide(); hideSuggest(); state.venue = null; $('backToFair').hidden = true; state.venueLayer.clearLayers();
+    state.tripSpot = spot ? { node: state.g.nearestNode(spot.lat, spot.lon), name: spot.name } : null;
+    $('race').disabled = !!spot || state.friends.length < 2;
+    if (spot) { recalc({ full: true }); fitResult(); }
+    else { $('simulate').disabled = !state.shown; $('navigate').disabled = !state.shown; if (state.friends.length >= 2) recalc({ full: true }); }
+  }
+  const myIndex = () => state.friends.findIndex((f) => f.me);
+  function roadMetres(pid) {
+    const i = state.friends.findIndex((f) => f.pid === pid), r = i >= 0 && state.routes[i];
+    return r ? r.metres : Infinity;
+  }
+  const tripUI = window.JadwalTripUI.create({
+    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres,
+    haversine: GraphLib.haversine, directions: (r) => A.directions(state.g, r),
+    colour: (i) => COLORS[i % COLORS.length].hex,
+    myRoute: () => (myIndex() >= 0 && state.target >= 0 ? state.routes[myIndex()] : null),
+    leaveParty: () => leaveParty({ quiet: true }),
+    setNav: (on) => {
+      if (on) { stopNav(); stopRide(); state.nav = { party: true }; peekOnMobile(); }
+      else if (state.nav && state.nav.party) state.nav = null;
+      document.body.classList.toggle('navigating', on);
+      syncWakeLock();
+    },
+  });
 
   /* ---------------- party: everyone joins from their own phone ---------------- */
   let partyKind = 'start', partyMode = localStorage.getItem('jadwal-mode') || 'car';
@@ -830,16 +874,16 @@
     const m = code.match(/party=([a-z0-9]+)/); if (m) code = m[1];
     if (partyKind === 'join' && code.length < 6) { toast('That code looks too short.'); return; }
     localStorage.setItem('jadwal-name', name); localStorage.setItem('jadwal-mode', partyMode);
-    startParty(partyKind === 'join' ? code : PartyLib.newCode(), name, partyMode);
+    startParty(partyKind === 'join' ? code : PartyLib.newCode(), name, partyMode, partyKind !== 'join');
   });
 
-  function startParty(code, name, mode) {
+  function startParty(code, name, mode, leader = false) {
     if (state.party) leaveParty({ quiet: true });
     stopAnim(); stopRide(); stopNav(); clearResult();
     for (const f of [...state.friends]) removeFriend(f, { silent: true });
     state.partyFirstFit = true;
     state.party = new PartyLib.Party({
-      code, me: { name, mode },
+      code, me: { name, mode }, leader,
       onChange: onPartyChange,
       onStatus: partyStatus,
     });
@@ -847,6 +891,7 @@
     $('partyIdle').hidden = true; $('partyLive').hidden = false; $('partyCode').textContent = code;
     renderFriends(); afterFriendsChanged();
     state.party.start();
+    tripUI.attach();
     if ($('partyGps').checked) startPartyGps();
     setStatus('Party started. Invite friends: the meetup updates every time someone joins.', 'live');
   }
@@ -884,7 +929,7 @@
     else { stopPartyGps(); $('partyLocInfo').textContent = `${tapWord} the map or drag your pin to set your spot`; }
   };
 
-  let partyRecalcTimer = 0;
+  let partyRecalcTimer = 0, partyStructural = false;
   /** Mirror the party's member list into friends/pins, then refresh the meetup. */
   function onPartyChange(members, why) {
     if (!state.party || !state.g) return;
@@ -909,19 +954,29 @@
     const who = why && (why.joined || why.left) ? members.find((m) => m.id === (why.joined || why.left)) : null;
     if (why && why.joined && who && !who.me) toast(`${who.name} joined the party`);
     if (why && why.left) toast('Someone left the party');
-    $('race').disabled = state.friends.length < 2;
-    if (state.friends.length < 2) { clearResult(); return; }
-    // throttle: everyone's GPS ticking shouldn't recompute more than every 2.5 s
+    tripUI.sync();
+    $('race').disabled = !!state.tripSpot || state.friends.length < 2;
+    if (state.friends.length < (state.tripSpot ? 1 : 2)) { clearResult(); return; }
+    // throttle: everyone's GPS ticking shouldn't recompute more than every 2.5 s (a steady stream must not starve it)
+    partyStructural = partyStructural || structural;
+    if (partyRecalcTimer && !structural) return;
     clearTimeout(partyRecalcTimer);
     partyRecalcTimer = setTimeout(() => {
-      if (state.anim) return;
+      partyRecalcTimer = 0;
+      if (!state.party || state.anim) return;
       recalc({ full: true });
-      if (structural || state.partyFirstFit) { fitResult(); state.partyFirstFit = false; }
-      setStatus(`Meetup updated for ${state.friends.length} friends · live`, 'live');
-    }, structural ? 200 : 2500);
+      const navigating = state.nav && state.nav.party;
+      if ((partyStructural || state.partyFirstFit) && !navigating) { fitResult(); state.partyFirstFit = false; }
+      partyStructural = false;
+      tripUI.onRoute();
+      if (!state.tripSpot) setStatus(`Meetup updated for ${state.friends.length} friends · live`, 'live');
+      else setStatus('Trip in progress · live', 'live');
+    }, structural ? 200 : 1200);
   }
   function leaveParty({ quiet = false } = {}) {
     if (!state.party) return;
+    tripUI.detach(); state.tripSpot = null;
+    clearTimeout(partyRecalcTimer); partyRecalcTimer = 0;
     state.party.leave(); state.party = null; stopPartyGps();
     for (const f of [...state.friends]) removeFriend(f, { silent: true });
     $('partyIdle').hidden = false; $('partyLive').hidden = true;
