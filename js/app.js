@@ -870,9 +870,8 @@
   $('partyDialog').addEventListener('close', () => {
     if ($('partyDialog').returnValue !== 'ok') return;
     const name = $('partyName').value.trim() || 'Me';
-    let code = $('partyCodeInput').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-    const m = code.match(/party=([a-z0-9]+)/); if (m) code = m[1];
-    if (partyKind === 'join' && code.length < 6) { toast('That code looks too short.'); return; }
+    const code = $('partyCodeInput').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (partyKind === 'join' && code.length < 4) { toast('That code looks too short.'); return; }
     localStorage.setItem('jadwal-name', name); localStorage.setItem('jadwal-mode', partyMode);
     startParty(partyKind === 'join' ? code : PartyLib.newCode(), name, partyMode, partyKind !== 'join');
   });

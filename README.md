@@ -122,4 +122,4 @@ UNFORGET.md                  deferred work, rated and tagged by release
 ```
 
 Road data © OpenStreetMap contributors (ODbL). Map © OpenFreeMap / OpenMapTiles / OpenStreetMap contributors.
-Party messages are relayed by ntfy.sh (public, free; party codes are random and messages expire after 12 hours).
+Party messages are relayed by ntfy.sh (public, free; party codes are 4 random letters, so they can be guessed; messages expire after 12 hours).

@@ -3,7 +3,7 @@
  * Transport: ntfy.sh, a free public pub/sub relay (no account, no API key, CORS enabled).
  *   publish  = POST https://ntfy.sh/<topic>         body = one JSON message
  *   listen   = EventSource https://ntfy.sh/<topic>/sse?since=12h   (replays the last 12 h, then live)
- * The topic name is the party's secret: a random 10-character code, shared as a link.
+ * The topic name comes from a random 4-letter code, short enough to say aloud (so it can be guessed: U-016).
  * No server of our own: every phone runs the same fair-point search on the same member list,
  * so everyone sees the same answer.
  *
@@ -23,14 +23,16 @@
   const HEARTBEAT_MS = 90000;
   const TRIP_GAP_MS = 30000;           // during navigation: spare the daily message allowance
 
-  function newCode() {
-    const abc = 'abcdefghjkmnpqrstuvwxyz23456789', b = new Uint8Array(10);
+  function randomText(abc, length) {
+    const b = new Uint8Array(length);
     crypto.getRandomValues(b);
     return Array.from(b, (x) => abc[x % abc.length]).join('');
   }
+  // letters only, without the look-alikes i, l and o
+  const newCode = () => randomText('abcdefghjkmnpqrstuvwxyz', 4);
   function deviceId() {
     let id = localStorage.getItem('jadwal-device');
-    if (!id) { id = newCode(); localStorage.setItem('jadwal-device', id); }
+    if (!id) { id = randomText('abcdefghjkmnpqrstuvwxyz23456789', 10); localStorage.setItem('jadwal-device', id); }
     return id;
   }
 

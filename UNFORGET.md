@@ -17,6 +17,7 @@ Release: the release/milestone tag it must land in, or `backlog`. `demo` = the l
 | U-013 | 2026-12-05 | audit | Test a party trip on real phones with real GPS and the real ntfy.sh relay (only simulated so far) | whole app | H | L | H | S | demo |
 | U-014 | 2026-12-05 | plan | Trip does not end by itself when everyone has arrived; only the leader can end it | js/tripui.js | L | L | L | S | backlog |
 | U-015 | 2026-12-05 | audit | Confirm choices made while building: leader who presses Leave hands over after 5 min; leader's chosen place becomes the spot; a relocation goes to the fair point | js/trip.js, js/tripui.js | M | L | L | S | demo |
+| U-016 | 2026-12-05 | audit | 4-letter party codes (about 280,000) can be guessed on the public relay, exposing live locations; lengthen before real-world use | js/party.js newCode | L | L | M | S | backlog |
 
 - U-002: hotspot centres are approximate (Faizabad, Zero Point, Peshawar Mor, Khanna Pul, Koral, Committee Chowk, Blue Area, Faisal Mosque on Fridays, Red Zone, Serena). There is no free, key-less live-traffic feed, so these stand in for one.
 

@@ -28,7 +28,7 @@ University ICT project (Bahria University, Fall 2026) by Usman Ahmed Sulaiman & 
 | `js/conditions.js` | Automatic road conditions: known Islamabad/Rawalpindi hotspots with days/hours → hazards on major roads (no user input) |
 | `js/trip.js` | Pure trip rules: ready-up + 2:30 majority countdown, relocation approvals, 5 min rejoin window, offline members, leader hand-over, drift trigger, state merge |
 | `js/tripui.js` | Trip screens: ready-up card, question prompts, leader remove / end trip, turn banner + follow camera |
-| `js/party.js` | Party sync over the free **ntfy.sh** relay (POST to publish, EventSource to listen, 12 h replay). Topic = `jadwal-<10-char code>` |
+| `js/party.js` | Party sync over the free **ntfy.sh** relay (POST to publish, EventSource to listen, 12 h replay). Topic = `jadwal-<4-letter code>` |
 | `js/basemap.js` | OpenFreeMap vector tiles via MapLibre GL (in Leaflet), recoloured to an Apple-Maps-like dark palette, English labels; falls back to OSM raster + CSS dark filter |
 | `js/app.js` | All UI: map, pins, `FloodLayer` race animation, per-friend transport, results, conditions, reports, place suggestions, party, ride simulation, GPS navigation, share link, install, wake lock, service worker |
 | `sw.js` | Offline: app shell + libraries + viewed tiles only (max 1500). Bump `VERSION` when the shell file list changes |
