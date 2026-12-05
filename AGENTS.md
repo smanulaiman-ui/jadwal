@@ -72,7 +72,8 @@ University group project.
     In a party, colour = join order, identical on every phone. Flood animation uses these at 68% brightness, normal blending (never `lighter`).
 13. **Party**: every phone computes the meetup itself from the same member list (deterministic); there is no server or host.
     Publish at most every 12 s (`MIN_GAP_MS`), every 30 s during a trip (ntfy.sh allows ~250 messages a day per network).
-    Members silent for 3 h expire, except during a trip. Keep the local (pins-on-one-device) mode working without the party.
+    Members silent for 3 h expire, except during a trip. Closing the app sends no goodbye: the
+    phone saves the party (`jadwal-party`) and rejoins by itself when reopened within 3 h. Keep the local (pins-on-one-device) mode working without the party.
 14. **Trip rules** (decided by the user; change only on request): the spot is locked once navigation starts. It moves only
     with approval from all members (silent ones included). After the leader removes someone, everyone is asked to carry on or
     relocate. At trip start every phone drops its controls for a

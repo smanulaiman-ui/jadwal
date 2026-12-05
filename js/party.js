@@ -48,6 +48,12 @@
         ready: 0, move: null, votes: {}, pick: null };
       // the person who starts the party is its leader; joiners learn the trip state from the others
       this.trip = opts.leader ? { ...Trip.emptyTrip(), rev: 1, by: this.me.id, leader: this.me.id } : Trip.emptyTrip();
+      // coming back after the app was closed: carry on with what this phone had said and last knew
+      if (opts.restore) {
+        const { me = {}, trip } = opts.restore;
+        for (const k of ['lat', 'lon', 'ready', 'move', 'votes', 'pick']) if (me[k] != null) this.me[k] = me[k];
+        if (trip && Array.isArray(trip.removed)) this.trip = trip;      // anything newer from the others wins
+      }
       this.left = new Map();                                    // pressed Leave and not back yet
       this.echo = 0;                                            // when my own message last came back from the relay
       this.members = new Map(); this.lastSent = 0; this.pending = null; this.closed = false;

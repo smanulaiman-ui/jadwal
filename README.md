@@ -17,6 +17,7 @@ trip as short as possible.
 
 **Party mode**
 - Friends join from their own phones with a link or 4-letter code, and share live locations
+- Closing the app doesn't drop you: reopen it and you're back in the party
 - Once the meetup is revealed, vote on a café or restaurant before riding: most votes wins, and a tie is settled by an animated coin flip
 - The meetup stays a surprise until the trip starts
 - Everyone taps ready; once more than half are ready, a countdown starts the trip

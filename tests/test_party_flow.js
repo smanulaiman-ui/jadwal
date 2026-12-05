@@ -156,6 +156,11 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   await choose(C, 'Cafe S', 33.68); await advance(5000);
   ok(!A.trip.round && A.trip.spot.name === 'Cafe R' && same(A, B, C), 'all voted: every phone moves to the winner');
 
+  console.log('-- drifting again straight after a relocation (without coming back first)');
+  await drift(C, C.party.members.get(C.id).lat - 0.09);      // about 10 km farther out than where C is now
+  ok(/heading away/.test(C.prompt()), 'moving farther from the new spot asks again');
+  C.press('Keep this spot'); await advance(2000);
+
   console.log('\n-- one "no"');
   console.log('-- relocating where there is nothing to vote on');
   const s9 = spot(A), seen = C.races;

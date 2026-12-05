@@ -74,6 +74,16 @@
       if (iAmReady()) startNav(); else ctx.toast('Navigation started. Tap "I\'m ready" to join.', 6000);
     }
 
+    /** A new spot (or none): forget the old measurement and take today's distance as the starting point. */
+    function restartDrift(onTrip) {
+      u.drift = null; u.lastPos = null;
+      const me = myRec();
+      if (!onTrip || !me || me.lat == null) return;
+      const metres = ctx.roadMetres(me.id);
+      if (!isFinite(metres)) return;                       // no route yet: the next route update starts it
+      u.drift = T.driftTracker(); T.stepDrift(u.drift, metres); u.lastPos = [me.lat, me.lon];
+    }
+
     /* ---------------- the heartbeat: react to the shared state ---------------- */
     function sync() {
       if (!u || !P() || !state.g) return;
@@ -99,11 +109,12 @@
         const was = u.spotKey; u.spotKey = key;
         u.driftAsk = false; u.approved = null; u.arrived = false;
         if (!key || !was) u.awaitVote = false;
-        if (u.drift) { u.drift.best = Infinity; u.drift.hits = 0; }
         if (party.me.move && party.me.move.at <= trip.at) party.update({ move: null }, { urgent: true });
         ctx.setSpot(key ? trip.spot : null);
+        // measure drifting from where I am NOW: waiting for my next move would swallow that move as the starting point
+        restartDrift(key);
         if (key && !was) {
-          u.drift = null; u.joinedNav = false;
+          u.joinedNav = false;
           const shown = u, started = trip.startedAt, go = () => {
             // left, or this trip is over (the spot itself may already have moved to the winning place)
             if (u !== shown || !P() || P().trip.status !== 'going' || P().trip.startedAt !== started) return;
@@ -127,7 +138,7 @@
             if (ctx.playRace) ctx.playRace(open); else open();
           }
         } else {
-          stopNav(); u.drift = null;
+          stopNav();
           party.update({ ready: 0, move: null, votes: {}, pick: null }, { urgent: true });
           ctx.toast('Trip ended');
         }

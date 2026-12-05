@@ -1185,14 +1185,30 @@
     startParty(partyKind === 'join' ? code : PartyLib.newCode(), name, partyMode, partyKind !== 'join');
   });
 
-  function startParty(code, name, mode, leader = false) {
+  /* The party survives closing the app: only "Leave Party" (or being removed) forgets it. */
+  const SAVED_PARTY = 'jadwal-party', RESUME_MS = 3 * 3600 * 1000;      // same as when others drop a silent member
+  function saveParty() {
+    const p = state.party; if (!p) return;
+    const { lat, lon, ready, move, votes, pick } = p.me;
+    localStorage.setItem(SAVED_PARTY, JSON.stringify({ code: p.code, name: p.me.name, mode: p.me.mode, at: Date.now(),
+      gps: $('partyGps').checked, me: { lat, lon, ready, move, votes, pick }, trip: p.trip }));
+  }
+  function savedParty() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SAVED_PARTY));
+      return s && s.code && Date.now() - s.at < RESUME_MS ? s : null;
+    } catch (e) { return null; }
+  }
+  document.addEventListener('visibilitychange', saveParty);
+  window.addEventListener('pagehide', saveParty);
+  function startParty(code, name, mode, leader = false, restore = null) {
     if (state.party) leaveParty({ quiet: true });
     stopAnim(); stopRide(); stopNav(); clearResult();
     for (const f of [...state.friends]) removeFriend(f, { silent: true });
     $('race').hidden = true;                 // in a party, "I'm ready" is the one button
     state.partyFirstFit = true; state.venue = null; state.tally = null;
     state.party = new PartyLib.Party({
-      code, me: { name, mode }, leader,
+      code, me: { name, mode }, leader, restore,
       onChange: onPartyChange,
       onStatus: partyStatus,
     });
@@ -1201,8 +1217,13 @@
     renderFriends(); afterFriendsChanged();
     state.party.start();
     tripUI.attach();
+    if (restore) {
+      $('partyGps').checked = restore.gps !== false;
+      if (!$('partyGps').checked) $('partyLocInfo').textContent = 'Spot set by hand. Turn this on to follow your GPS';
+    }
     if ($('partyGps').checked) startPartyGps();
-    setStatus('Party started. Invite friends: the meetup is revealed when the trip starts.', 'live');
+    saveParty();
+    setStatus(restore ? `Back in party ${code}` : 'Party started. Invite friends: the meetup is revealed when the trip starts.', 'live');
   }
   let partyInfoText = '', lastRelayWarn = 0;
   function setPartyInfo(t) { partyInfoText = t; $('partyInfo').textContent = t; $('partyInfo').style.color = ''; }
@@ -1245,6 +1266,7 @@
   /** Mirror the party's member list into friends/pins, then refresh the meetup. */
   function onPartyChange(members, why) {
     if (!state.party || !state.g) return;
+    saveParty();
     const located = members.filter((m) => m.lat != null && inArea(m.lat, m.lon)).slice(0, MAX_FRIENDS);
     const keep = new Set(located.map((m) => m.id)), before = state.friends.length;
     for (const f of [...state.friends]) if (!keep.has(f.pid)) removeFriend(f, { silent: true });
@@ -1292,6 +1314,7 @@
   }
   function leaveParty({ quiet = false } = {}) {
     if (!state.party) return;
+    localStorage.removeItem(SAVED_PARTY);
     endStartShow(); endReveal(); stopAnim(); tripUI.detach(); state.tripSpot = null;
     clearTimeout(partyRecalcTimer); partyRecalcTimer = 0;
     state.party.leave(); state.party = null; stopPartyGps(); document.body.classList.remove('voting'); state.venue = null; state.tally = null;
@@ -1458,7 +1481,12 @@
       overlay.classList.add('hidden'); document.body.classList.add('ready');
       hazardMap(); renderConditions(); renderFriends();
       const pm = location.hash.match(/party=([a-z0-9]+)/);
-      if (pm) openPartyDialog('join', pm[1]);
+      const saved = savedParty();
+      // reopened (or reloaded) while in a party: go straight back in, unless the link is for another one
+      if (saved && (pm ? pm[1] === saved.code : !location.hash.includes('f='))) {
+        startParty(saved.code, saved.name, saved.mode, false, saved);
+        toast(`You're back in party ${saved.code}. Use Leave Party to get out.`, 6000);
+      } else if (pm) openPartyDialog('join', pm[1]);
       else if (loadHash()) { findPing(); }
       else toast(`${tapWord} the map to drop your friends, or start a party.`, 5000);
     } catch (err) {
