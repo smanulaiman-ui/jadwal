@@ -299,6 +299,14 @@
       </div>
     </div>
 
+    <!-- Vote result: the cards jump in, a tie is settled by the spinning pin -->
+    <div id="reveal" class="reveal" hidden role="dialog" aria-labelledby="revealTitle">
+      <b id="revealTitle"></b>
+      <p id="revealText"></p>
+      <svg class="reveal-pin" viewBox="18 11 28 36" aria-hidden="true"><path d="M32 11.5c-7.5 0-13.5 5.8-13.5 13.1 0 9.4 13.5 21.4 13.5 21.4s13.5-12 13.5-21.4c0-7.3-6-13.1-13.5-13.1z" fill="#fff"/><circle cx="32" cy="24.6" r="5" fill="#4369FA"/></svg>
+      <ul id="revealCards" class="reveal-cards"></ul>
+    </div>
+
     <div id="toast" class="toast" hidden></div>
     <div id="loading" class="loading">
       <div class="splash" aria-hidden="true">

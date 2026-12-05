@@ -146,25 +146,31 @@
         }
         return;
       }
+      let news = false;
       if (m.tr && typeof m.tr === 'object' && Array.isArray(m.tr.removed)) {
-        const merged = Trip.mergeTrip(this.trip, m.tr), news = merged !== this.trip && merged.rev !== this.trip.rev;
+        const merged = Trip.mergeTrip(this.trip, m.tr);
+        news = merged !== this.trip && merged.rev !== this.trip.rev;
         this.trip = merged;
-        if (news) this.onChange(this.list(), { trip: true });
       }
+      // store the sender's own news (their vote, their ready) before announcing the new trip state
+      const why = this.store(m, seen) || (news ? { trip: true } : null);
+      if (why) this.onChange(this.list(), why);
+    }
+    /** Record what a message says about its sender; returns what changed, or null if it was ignored. */
+    store(m, seen) {
       const gone = this.left.get(m.id);
-      if (gone) { if (gone.ts >= m.ts) return; this.left.delete(m.id); }     // they came back
+      if (gone) { if (gone.ts >= m.ts) return null; this.left.delete(m.id); }     // they came back
       const old = this.members.get(m.id);
-      if (old && old.ts > m.ts) return;                       // out-of-order replay
+      if (old && old.ts > m.ts) return null;                  // out-of-order replay
       const lat = +m.lat, lon = +m.lon, hasLoc = isFinite(lat) && isFinite(lon) && m.lat !== null;
       const mine = m.id === this.me.id;
       const rec = { id: m.id, name: String(m.n || 'Friend').slice(0, 24), mode: ['car', 'moto', 'bus', 'walk'].includes(m.mode) ? m.mode : 'car',
         lat: hasLoc ? lat : null, lon: hasLoc ? lon : null, ts: +m.ts || Date.now(), seen: mine ? Date.now() : seen,
         ready: +m.ready || 0, move: m.move && m.move.id ? m.move : null, votes: m.votes || {}, pick: m.pick || null,
         joined: old ? old.joined : gone ? gone.joined : (+m.ts || Date.now()), me: mine };
-      if (Date.now() - rec.ts > TTL_MS && this.trip.status !== 'going') { this.members.delete(m.id); return; }
+      if (Date.now() - rec.ts > TTL_MS && this.trip.status !== 'going') { this.members.delete(m.id); return null; }
       this.members.set(m.id, rec);
-      const why = !old ? { joined: m.id } : (old.lat !== rec.lat || old.lon !== rec.lon) ? { moved: m.id } : { updated: m.id };
-      this.onChange(this.list(), why);
+      return !old ? { joined: m.id } : (old.lat !== rec.lat || old.lon !== rec.lon) ? { moved: m.id } : { updated: m.id };
     }
     expire() {
       if (this.trip.status === 'going') return;               // never drop a silent member mid-trip

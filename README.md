@@ -17,8 +17,8 @@ trip as short as possible.
 
 **Party mode**
 - Friends join from their own phones with a link or 4-letter code, and share live locations
-- Vote on a café or restaurant: most votes wins, and a tie is settled by a coin flip
-- The meetup updates as people join or move
+- Once the meetup is revealed, vote on a café or restaurant before riding: most votes wins, and a tie is settled by an animated coin flip
+- The meetup stays a surprise until the trip starts
 - Everyone taps ready; once more than half are ready, a countdown starts the trip
 - The spot locks and each phone gets turn-by-turn directions
 - Moving the spot during a trip needs everyone's approval, then places near the new spot are put to a vote

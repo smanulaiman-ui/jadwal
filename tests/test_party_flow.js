@@ -78,7 +78,7 @@ function phone(name, { code, leader, lat, lon }) {
     },
     setSpot: (s) => (p.spot = s), setNav: (on) => (p.nav = on), directions: () => [],
     myRoute: () => (state.party ? { metres: roadMetres(state.party.me.id), seconds: 600 } : null),
-    playRace: (done) => { p.races = (p.races || 0) + 1; done(); }, openPlaces: () => { p.opened = (p.opened || 0) + 1; }, onReady: () => { p.showed = (p.showed || 0) + 1; },
+    playRace: (done) => { p.races = (p.races || 0) + 1; done(); }, openPlaces: () => { p.opened = (p.opened || 0) + 1; }, revealWinner: (r, done) => { (p.reveals = p.reveals || []).push(r); done(); },
     startShow: (name, done) => { p.navEarly = p.nav; p.shows = (p.shows || 0) + 1; p.races = (p.races || 0) + 1; done(); },
     hasPlaces: () => !p.noPlaces,
     leaveParty: () => { p.removedFromParty = true; ui.detach(); state.party.leave(); state.party = null; },
@@ -121,14 +121,15 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   ok(C.$('tripMain').textContent === 'Waiting for the rest' && /^2:2\d$/.test(C.$('tripClock').textContent), `majority starts the 2:30 countdown (${C.$('tripClock').textContent})`);
   B.ready(); await advance(2000);
   ok(C.$('tripMain').textContent === '1 of 3 ready', 'undo cancels the countdown');
-  ok(A.showed === 1 && B.showed === 1 && !C.showed, 'readying up shows the meetup; undo does not');
   B.ready(); await advance(140000);
   ok(A.trip.status === 'lobby', 'nothing starts before 2:30');
   await advance(15000);
   ok([A, B, C].every((p) => p.trip.status === 'going') && same(A, B, C), 'after 2:30 every phone has the same locked spot');
   ok([A, B, C].every((p) => p.shows === 1), 'every phone gets the start screen once, ready or not');
   ok(![A, B, C].some((p) => p.navEarly), 'nobody navigates before the start screen');
-  ok(A.nav && B.nav && !C.nav, 'ready members navigate; the late one does not yet');
+  ok([A, B, C].every((p) => p.opened === 1 && p.$('tripMain').textContent === 'Vote on a place') && !A.nav && !B.nav, 'the ping is out: a place vote opens and nobody rides yet');
+  await advance(120000);
+  ok(!A.trip.round && A.nav && B.nav && !C.nav, 'after the vote ready members navigate; the late one does not yet');
   C.ready(); await advance(2000);
   ok(C.nav, 'the late member joins navigation');
 
@@ -146,7 +147,7 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   B.press('Move'); await advance(25000);
   ok(spot(A) !== s1 && same(A, B, C), 'all approve: the new spot reaches every phone');
   ok(!A.prompt() && !B.prompt() && !C.prompt(), 'prompts close');
-  ok([A, B, C].every((p) => p.races === 2 && p.opened === 1), 'after relocating every phone replays the search and offers places');
+  ok([A, B, C].every((p) => p.races === 2 && p.opened === 2), 'after relocating every phone replays the search and offers places');
   ok([A, B, C].every((p) => p.$('tripMain').textContent === 'Vote on a place' && p.nav), 'a place vote opens while everyone keeps navigating');
   const choose = async (p, name, lat) => { p.party.update({ pick: { lat, lon: 73.05, name, at: p.trip.round + 1 } }, { urgent: true }); await advance(2000); };
   await choose(A, 'Cafe R', 33.70);
@@ -226,17 +227,22 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   B.$('endTrip').onclick(); await advance(5000);
   ok(A.trip.status === 'lobby' && B.trip.status === 'lobby' && !A.nav && !B.nav && /0 of 2/.test(A.$('tripMain').textContent), 'the leader ends the trip; ready flags reset');
 
-  console.log('-- voting on a place');
+  console.log('-- voting on a place, after the ping is out and before riding');
   const later = B.trip.endedAt + 1;
-  A.party.update({ pick: { lat: 33.70, lon: 73.05, name: 'Cafe X', at: later } }, { urgent: true }); await advance(3000);
+  A.party.update({ pick: { lat: 33.70, lon: 73.05, name: 'Cafe early', at: later } }, { urgent: true }); await advance(3000);
+  ok(!/Cafe/.test(B.$('tripSub').textContent), 'before the trip no votes or places are shown');
+  A.ready(); await advance(2000); B.ready(); await advance(15000);
+  ok(A.trip.status === 'going' && A.trip.round > 0 && !A.nav && !B.nav && same(A, B), 'everyone ready: ping out, vote open, nobody riding');
+  const vote = async (p, name, lat) => { p.party.update({ pick: { lat, lon: 73.05, name, at: p.trip.round + 1 } }, { urgent: true }); await advance(3000); };
+  await vote(A, 'Cafe X', 33.70);
   ok(/1 of 2 voted · leading: Cafe X/.test(B.$('tripSub').textContent), 'a vote shows on the other phone: ' + B.$('tripSub').textContent);
   ok(B.toasts.some((t) => /Ali voted for Cafe X/.test(t)), 'and is announced');
-  B.party.update({ pick: { lat: 33.68, lon: 73.05, name: 'Cafe Y', at: later + 1 } }, { urgent: true }); await advance(3000);
-  const flip = A.$('tripSub').textContent;
-  ok(/2 of 2 voted · tie, coin flip: Cafe [XY]/.test(flip) && flip === B.$('tripSub').textContent, 'a tie gives both phones the same coin flip: ' + flip);
-  const winner = flip.slice(-6);
-  A.ready(); await advance(2000); B.ready(); await advance(15000);
-  ok(A.trip.status === 'going' && A.trip.spot.name === winner && same(A, B), 'the trip goes to the winning place: ' + A.trip.spot.name);
+  await vote(B, 'Cafe Y', 33.68); await advance(8000);
+  ok(!A.trip.round && /^Cafe [XY]$/.test(A.trip.spot.name) && same(A, B), 'a tie is settled the same way everywhere: ' + A.trip.spot.name);
+  ok(A.nav && B.nav, 'then the ride starts');
+  const [ra, rb] = [A.reveals.at(-1), B.reveals.at(-1)];
+  ok(ra.tied && ra.winner === rb.winner && ra.places.length === 2 && ra.button === "I'm ready", 'both phones reveal the same coin-flip winner with "I\'m ready"');
+  ok(!A.toasts.some((t) => /New meetup spot: Cafe [XY]/.test(t)), 'the reveal replaces the message');
 
   console.log(`\nAll ${checks} party-flow checks passed ✔`);
   process.exit(0);

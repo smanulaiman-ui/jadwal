@@ -10,7 +10,7 @@
   function create(ctx) {
     const { state, $, svg, esc, fmtKm, fmtMin, map, haversine } = ctx;
     let u = null, timer = 0;
-    const fresh = () => ({ attachedAt: Date.now(), spotKey: '', status: 'lobby', leader: null, dueAt: 0, approved: null,
+    const fresh = () => ({ openRound: 0, awaitVote: false, attachedAt: Date.now(), spotKey: '', status: 'lobby', leader: null, dueAt: 0, approved: null,
       leadAt: 0, drift: null, lastPos: null, driftAsk: false, confirmRemove: null, closeAt: 0, asked: null, voteKey: undefined, votesSeen: new Set(), nav: false,
       follow: true, arrived: false, joinedNav: false, cardKey: '', promptKey: '' });
 
@@ -26,23 +26,20 @@
       const ready = iAmReady() ? 0 : Date.now();
       if (ready && P().me.lat == null) { ctx.toast('Set your location first: turn on live location or tap the map.'); return; }
       // read before updating: the last "ready" starts the trip inside update(), and that start plays its own intro
-      const joining = P().trip.status === 'going';
+      const joining = P().trip.status === 'going' && !T.holding(P().trip);
       P().update({ ready }, { urgent: true });
       if (ready && joining) startNav();
       if (!ready) stopNav();
       sync();
-      // the one party button: readying up before a trip also shows the meetup
-      if (ready && P().trip.status !== 'going' && ctx.onReady) ctx.onReady();
     }
-    /** Lock a meetup spot (at the start, or when it moves). */
-    function lockSpot({ start = false } = {}) {          // a relocation (not the start) also opens a place vote
+    /** Lock a meetup spot (at the start, or when it moves). Either way a place vote opens around it. */
+    function lockSpot({ start = false } = {}) {
       const members = P().list();
-      const voted = start ? T.tally(members, P().trip, P().code).winner : null;
-      const s = (voted && ctx.computeSpot(voted)) || ctx.computeSpot(null);
+      const s = ctx.computeSpot(null);
       if (!s) return false;
       const now = Date.now();
       P().setTrip({ status: 'going', spot: { lat: s.lat, lon: s.lon, name: s.name }, eta: s.eta, at: now, moved: start ? 0 : now,
-        round: !start && (!ctx.hasPlaces || ctx.hasPlaces(s)) ? now : 0,      // nothing to vote on: no vote
+        round: !ctx.hasPlaces || ctx.hasPlaces(s) ? now : 0,      // nothing to vote on: no vote
         startedAt: start || !P().trip.startedAt ? now : P().trip.startedAt });
       return members.length > 0;
     }
@@ -73,6 +70,10 @@
       sync();
     }
 
+    function ride() {
+      if (iAmReady()) startNav(); else ctx.toast('Navigation started. Tap "I\'m ready" to join.', 6000);
+    }
+
     /* ---------------- the heartbeat: react to the shared state ---------------- */
     function sync() {
       if (!u || !P() || !state.g) return;
@@ -85,26 +86,39 @@
       const members = party.list(), left = party.leftList(), online = party.connected();
       const settled = online && now - u.attachedAt > SETTLE_MS;     // only a connected phone acts for the party
 
+      // a place vote just closed (the winner is already the trip's spot)
+      let closed = 0;
+      if (trip.status === 'going' && trip.round) u.openRound = trip.round;
+      else { if (trip.status === 'going') closed = u.openRound || 0; u.openRound = 0; }
+      const result = closed ? T.tally(members, { endedAt: closed }, party.code) : null;
+      const chosen = result && trip.spot && result.places.find((p) => p.lat === trip.spot.lat && p.lon === trip.spot.lon);
+
       // the locked spot changed (start, move, end)
       const key = trip.status === 'going' && trip.spot ? `${trip.at}:${trip.spot.lat}:${trip.spot.lon}` : '';
       if (key !== u.spotKey) {
         const was = u.spotKey; u.spotKey = key;
         u.driftAsk = false; u.approved = null; u.arrived = false;
+        if (!key || !was) u.awaitVote = false;
         if (u.drift) { u.drift.best = Infinity; u.drift.hits = 0; }
         if (party.me.move && party.me.move.at <= trip.at) party.update({ move: null }, { urgent: true });
         ctx.setSpot(key ? trip.spot : null);
         if (key && !was) {
           u.drift = null; u.joinedNav = false;
-          const shown = u, go = () => {
-            if (u !== shown || u.spotKey !== key) return;          // left, or the trip changed meanwhile
-            if (iAmReady()) startNav(); else ctx.toast('Navigation started. Tap "I\'m ready" to join.', 6000);
+          const shown = u, started = trip.startedAt, go = () => {
+            // left, or this trip is over (the spot itself may already have moved to the winning place)
+            if (u !== shown || !P() || P().trip.status !== 'going' || P().trip.startedAt !== started) return;
+            if (T.holding(P().trip)) {                              // the ping is out: choose a place first
+              u.awaitVote = true;
+              ctx.toast('Vote on where to meet. The ride starts after the vote.', 6000);
+              if (ctx.openPlaces) ctx.openPlaces();
+            } else ride();
           };
           // a trip that has only just started opens with the search animation; a phone joining later skips it
           if (now - trip.startedAt >= INTRO_MS) go();
           else if (ctx.startShow) ctx.startShow(trip.spot.name, go);
           else if (ctx.playRace) ctx.playRace(go); else go();
         } else if (key) {
-          ctx.toast(`New meetup spot: ${trip.spot.name}`, 6000);
+          if (!(chosen && ctx.revealWinner)) ctx.toast(`New meetup spot: ${trip.spot.name}`, 6000);
           if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
           // a relocation: replay the search from where everyone is now, then offer places to vote on
           if (trip.moved && trip.moved === trip.at && now - trip.moved < INTRO_MS) {
@@ -117,6 +131,19 @@
           party.update({ ready: 0, move: null, votes: {}, pick: null }, { urgent: true });
           ctx.toast('Trip ended');
         }
+      }
+
+      if (closed) {
+        const first = u.awaitVote; u.awaitVote = false;       // the first vote: this phone has not started riding yet
+        if (chosen && ctx.revealWinner) {
+          const shown = u, started = trip.startedAt;
+          ctx.revealWinner({ places: result.places, winner: chosen.key, tied: result.tied,
+            button: first ? "I'm ready" : 'OK', autoMs: first ? 20000 : 6000 }, () => {
+            if (!first || u !== shown || !P() || P().trip.status !== 'going' || P().trip.startedAt !== started) return;
+            if (!iAmReady()) P().update({ ready: Date.now() }, { urgent: true });
+            startNav(); sync();
+          });
+        } else if (first) ride();
       }
 
       if (trip.leader !== u.leader) {
@@ -179,7 +206,7 @@
     /* ---------------- place votes: tell the map screen when they change ---------------- */
     function shareVotes(members, trip) {
       const going = trip.status === 'going', round = T.voteRound(members, trip, Date.now(), P().code);
-      const t = round ? round.tally : T.tally(members, trip, P().code), open = !going || !!round;
+      const t = round ? round.tally : T.tally(members, trip, P().code), open = !!round;
       const key = JSON.stringify([going, trip.round, t.total, t.winner && t.winner.key, t.places.map((p) => [p.key, p.voters])]);
       if (key === u.voteKey) return;
       for (const p of t.places) for (const id of p.voters) {
@@ -196,7 +223,7 @@
       const party = P(), trip = party.trip, going = trip.status === 'going', leading = isLeader();
       const r = T.readiness(members, trip, now), waiting = going ? T.waitingRejoin(left, trip, now) : [];
       const round = T.voteRound(members, trip, now, party.code);
-      const t = round ? round.tally : going ? null : T.tally(members, trip, party.code);
+      const t = round ? round.tally : null;
       const pick = t && t.winner && `${t.voted} of ${t.total} voted · ${t.tied ? 'tie, coin flip: ' : t.complete ? 'chosen: ' : 'leading: '}${t.winner.name}`;
       const key = JSON.stringify([trip.status, trip.leader, members.map((m) => [m.id, m.name, m.ready > (trip.endedAt || 0), T.isOnline(m, now)]),
         waiting.map((w) => w.id), iAmReady(), pick, trip.round]);
@@ -218,7 +245,7 @@
         });
         const b = $('readyBtn');
         b.classList.toggle('on', iAmReady());
-        b.innerHTML = iAmReady() ? `${svg('check')}<span>${going ? 'Stop my navigation' : "You're ready · tap to undo"}</span>`
+        b.innerHTML = iAmReady() ? `${svg('check')}<span>${going && !T.holding(trip) ? 'Stop my navigation' : "You're ready · tap to undo"}</span>`
           : `${svg('nav')}<span>${going ? "I'm ready · join navigation" : "I'm ready"}</span>`;
         $('endTrip').hidden = !(going && leading);
       }
@@ -227,15 +254,14 @@
       if (going) {
         const off = members.filter((m) => !T.isOnline(m, now)).map((m) => m.name);
         if (waiting.length) { main = `Waiting for ${waiting[0].name} to rejoin`; sub = 'The meetup spot stays until the timer ends'; frac = waiting[0].remaining / T.RULES.rejoinMs; }
-        else if (round) { main = 'Vote on a place'; sub = pick || 'Open Places to Meet. You can keep driving.'; frac = round.remaining / T.RULES.placeVoteMs; }
+        else if (round) { main = 'Vote on a place'; sub = pick || (T.holding(trip) ? 'The ride starts after the vote' : 'Open Places to Meet. You can keep driving.'); frac = Math.min(1, round.remaining / T.RULES.placeVoteMs); }
         else { main = `Meeting near ${trip.spot ? trip.spot.name : 'the ping'}`; sub = off.length ? `${off.join(', ')} ${off.length > 1 ? 'are' : 'is'} offline · spot stays locked` : 'Spot is locked for everyone'; }
       } else {
         main = `${r.ready} of ${r.total} ready`;
         if (r.total < 2) sub = 'Invite a friend to get started';
         else if (r.majority && !r.all) { main = 'Waiting for the rest'; sub = `${r.ready} of ${r.total} ready · starts when the timer ends`; frac = r.remaining / T.RULES.countdownMs; }
         else if (r.all) sub = members.filter((m) => m.lat != null).length < 2 ? 'Waiting for locations' : 'Starting…';
-        else sub = pick || 'Starts when more than half are ready';
-        if (pick && r.majority && !r.all) sub = pick;
+        else sub = 'Starts when more than half are ready';
       }
       $('tripMain').textContent = main; $('tripSub').textContent = sub;
       const ring = $('tripRing'); ring.hidden = frac === null;

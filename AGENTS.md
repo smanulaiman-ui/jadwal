@@ -78,7 +78,9 @@ University group project.
     loading screen, watches the search race, then flies to its own position (`startShow` in app.js). After any relocation every phone replays the search race, then members vote on places near the new ping
     (90 s or until all online members voted) while they keep driving. All shared actions require `party.connected()` so a
     cut-off phone never acts for the others.
-    Before a trip, members vote on a nearby place (`pick`); most votes wins, a tie is a coin flip every phone computes
+    Until the trip starts a party sees no meetup ping, routes, times or places. At the start the ping is revealed and members
+    vote on a nearby place (`pick`) before anyone rides (`holding` in trip.js). When a vote closes every phone shows the result
+    animation (`revealWinner` in app.js) in place of a message. Most votes wins, a tie is a coin flip every phone computes
     identically (`tally` in trip.js), no votes means the fair point.
     Shared state travels on the normal member message (`tr`, higher `rev` wins).
 15. **Testing on the user's PC**: never run several browsers. At most one headless browser at a time, no GPU, limited

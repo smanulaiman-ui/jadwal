@@ -15,7 +15,8 @@
     offlineMs: 180000,        // nothing received for 3 min = offline (heartbeat is 90 s)
     driftMetres: 5000,        // this much farther from the spot than the closest approach
     driftHits: 2,             // GPS location updates in a row (a pin moved by hand counts at once)
-    placeVoteMs: 90000,       // after a relocation, voting on places stays open this long
+    placeVoteMs: 90000,       // voting on places stays open this long
+    introMs: 25000,           // extra time for the first vote: the start screen and search play first
     electionStepMs: 8000,     // stagger so normally only one phone performs a shared action
   };
 
@@ -71,8 +72,11 @@
     return { places: list, winner: top[flip] || null, tied, voted, total: members.length, complete: members.length >= 2 && voted === members.length };
   }
 
+  /** The first vote of a trip: the ping is out, and nobody rides until the place is chosen. */
+  const holding = (trip) => trip.status === 'going' && !!trip.round && trip.round === trip.startedAt;
+
   /**
-   * The place vote that follows a relocation (trip.round = when it opened), or null if none is running.
+   * The place vote that follows a trip start or a relocation (trip.round = when it opened), or null if none is running.
    * It is done once every online member has voted, or when the time is up.
    */
   function voteRound(members, trip, now, seed) {
@@ -80,7 +84,7 @@
     const t = tally(members, { endedAt: trip.round }, seed);
     const online = members.filter((m) => isOnline(m, now));
     t.complete = online.length > 0 && online.every((m) => t.places.some((p) => p.voters.includes(m.id)));
-    const remaining = Math.max(0, trip.round + RULES.placeVoteMs - now);
+    const remaining = Math.max(0, trip.round + RULES.placeVoteMs + (holding(trip) ? RULES.introMs : 0) - now);
     return { tally: t, remaining, done: t.complete || !remaining };
   }
 
@@ -155,7 +159,7 @@
     return true;
   }
 
-  const api = { RULES, emptyTrip, mergeTrip, isOnline, readiness, tally, voteRound, waitingRejoin, requests, openRequest, nextLeader, electionDelay, driftTracker, stepDrift };
+  const api = { RULES, emptyTrip, mergeTrip, isOnline, readiness, tally, holding, voteRound, waitingRejoin, requests, openRequest, nextLeader, electionDelay, driftTracker, stepDrift };
   root.JadwalTrip = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

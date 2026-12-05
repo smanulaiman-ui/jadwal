@@ -350,7 +350,10 @@
   }
   let slowTimer = 0;
   /** Recalculate without animation (pin moved, mode changed, party update, conditions, venue chosen). */
+  /** In a party the meetup stays a surprise until the trip starts. */
+  const secretMeetup = () => !!state.party && !state.tripSpot;
   function recalc({ full = false } = {}) {
+    if (secretMeetup()) { stopAnim(); if (state.shown) clearResult(); return; }
     const fixed = state.tripSpot || state.venue;
     if (state.friends.length < (state.tripSpot ? 1 : 2) || !state.g) return;
     stopAnim(); flood.clear();
@@ -640,7 +643,7 @@
     return placeWithin(spot.lat, spot.lon, Math.max(WIDE_M, closest / 2));
   }
   function renderVenues() {
-    const g = state.g, ul = $('venues'); ul.innerHTML = ''; state.venueLayer.clearLayers();
+    const g = state.g, ul = $('venues'), scrolled = ul.scrollLeft; ul.innerHTML = ''; state.venueLayer.clearLayers();
     const vc = venueCap(); if (!vc) return;
     if (!g.pois.length) { ul.innerHTML = '<li class="empty">No café or restaurant data loaded yet.</li>'; return; }
     const widened = !!state.party && vc.cap < WIDE_M && !placeWithin(vc.centre[0], vc.centre[1], vc.cap);
@@ -692,6 +695,7 @@
       li.querySelector('button').disabled = inParty && locked;
       ul.appendChild(li);
     });
+    ul.scrollLeft = scrolled;
   }
   function showSuggest() {
     if (state.target < 0) return;
@@ -814,21 +818,12 @@
     state.party.update({ pick: same ? null : { lat: v.lat, lon: v.lon, name: v.name, at: Math.max(Date.now(), (state.party.trip.round || 0) + 1) } }, { urgent: true });
     tripUI.sync();
   }
-  /** Votes changed (null when no vote is open). Before a trip, every phone shows the winner once all have voted. */
+  /** Votes changed (null when no vote is open). */
   function onVotes(t) {
     state.tally = t;
-    const midTrip = !!(t && state.tripSpot), wasMidTrip = document.body.classList.contains('voting');
-    document.body.classList.toggle('voting', midTrip);        // keeps the places pop-up visible while navigating
-    if (wasMidTrip && !midTrip) hideSuggest();
-    const w = t && !midTrip && t.complete ? t.winner : null;
-    if ((w ? w.key : '') !== state.voteWinner) {
-      state.voteWinner = w ? w.key : '';
-      if (t && !midTrip) {
-        state.venue = w ? { name: w.name, node: state.g.nearestNode(w.lat, w.lon) } : null;
-        if (state.friends.length >= 2 && !state.anim) recalc({ full: true });
-        if (w) toast(`${t.tied ? 'Tie: the coin flip picked' : 'The party chose'} ${w.name}`, 5000);
-      }
-    }
+    const voting = !!(t && state.tripSpot), was = document.body.classList.contains('voting');
+    document.body.classList.toggle('voting', voting);        // keeps the places pop-up visible while navigating
+    if (was && !voting) hideSuggest();
     if (!$('suggest').hidden) renderVenues();
   }
   $('backToFair').onclick = () => { state.venue = null; $('backToFair').hidden = true; recalc({ full: true }); renderVenues(); doneStatus(); };
@@ -1002,7 +997,7 @@
     return { lat: pick ? pick.lat : lat, lon: pick ? pick.lon : lon, name: pick ? pick.name : placeName(lat, lon), eta: Math.round(res.longest) };
   }
   function setSpot(spot) {
-    if (!spot) endStartShow();
+    if (!spot) { endStartShow(); endReveal(); }
     stopAnim(); stopRide(); hideSuggest(); state.venue = null; $('backToFair').hidden = true; state.venueLayer.clearLayers();
     state.tripSpot = spot ? { node: state.g.nearestNode(spot.lat, spot.lon), name: spot.name } : null;
     $('race').disabled = !!spot || state.friends.length < 2;
@@ -1051,17 +1046,56 @@
       setTimeout(() => stopAnim(), SHOW_MAX_MS),
     ];
   }
+  /* ---------------- vote result: cards jump in, the winner comes out ---------------- */
+  let revealTimers = [];
+  function endReveal() {
+    revealTimers.forEach(clearTimeout); revealTimers = [];
+    $('reveal').hidden = true; $('reveal').className = 'reveal';
+  }
+  /** places: the voted places; winner: its key; tied: settled by the coin flip; done() once the person moves on. */
+  function revealWinner({ places, winner, tied, button, autoMs }, done) {
+    endReveal();
+    hideSuggest(); hideCondition(); peekOnMobile();
+    const box = $('reveal'), ul = $('revealCards'), won = places.find((p) => p.key === winner);
+    // a tie shows the tied cards only; otherwise the top few, always including the winner
+    const shown = tied ? places.filter((p) => p.voters.length === won.voters.length) : places.slice(0, 3);
+    if (!shown.includes(won)) shown[shown.length - 1] = won;
+    ul.innerHTML = '';
+    for (const p of shown) {
+      const li = document.createElement('li'); li.className = 'card' + (p === won ? ' winner' : '');
+      const faces = p.voters.map((id) => {
+        const f = state.friends.find((x) => x.pid === id);
+        return f ? `<i style="background:${f.color.hex}" title="${escapeHtml(f.name)}">${initial(f.name)}</i>` : '';
+      }).join('');
+      li.innerHTML = `<span class="ic tint-orange">${svg('cup')}</span><b>${escapeHtml(p.name)}</b>
+        <span class="votes">${faces}${p.voters.length} vote${p.voters.length > 1 ? 's' : ''}</span><button>${button}</button>`;
+      ul.appendChild(li);
+    }
+    const finish = () => { endReveal(); done(); };
+    ul.querySelector('.winner button').onclick = finish;
+    const quick = reducedMotion.matches, flip = tied && !quick;
+    $('revealTitle').textContent = 'The votes are in';
+    $('revealText').textContent = '';
+    box.hidden = false;
+    const decide = () => {
+      box.classList.remove('flipping'); box.classList.add('decided');
+      $('revealTitle').textContent = won.name;
+      $('revealText').textContent = tied ? 'The coin flip picked it' : places.length === 1 ? 'Chosen by everyone who voted' : 'Chosen by most votes';
+      if (navigator.vibrate) navigator.vibrate([60, 60, 140]);
+      revealTimers.push(setTimeout(finish, autoMs));
+    };
+    if (flip) revealTimers.push(setTimeout(() => {
+      $('revealTitle').textContent = "It's a tie"; $('revealText').textContent = 'Flipping a coin…'; box.classList.add('flipping');
+    }, 1000), setTimeout(decide, 2800));
+    else revealTimers.push(setTimeout(decide, quick ? 0 : 1100));
+  }
   const myIndex = () => state.friends.findIndex((f) => f.me);
   function roadMetres(pid) {
     const i = state.friends.findIndex((f) => f.pid === pid), r = i >= 0 && state.routes[i];
     return r ? r.metres : Infinity;
   }
   const tripUI = window.JadwalTripUI.create({
-    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, startShow, onVotes, hasPlaces, openPlaces: showSuggest,
-    onReady: () => {
-      if (state.target < 0 || state.anim) return;      // no meetup yet (waiting for friends)
-      state.partyFirstFit = false; showSuggest(); fitResult();
-    },
+    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, startShow, revealWinner, onVotes, hasPlaces, openPlaces: showSuggest,
     byHand: () => !$('partyGps').checked,
     haversine: GraphLib.haversine, directions: (r) => A.directions(state.g, r),
     colour: (i) => COLORS[i % COLORS.length].hex,
@@ -1116,7 +1150,7 @@
     stopAnim(); stopRide(); stopNav(); clearResult();
     for (const f of [...state.friends]) removeFriend(f, { silent: true });
     $('race').hidden = true;                 // in a party, "I'm ready" is the one button
-    state.partyFirstFit = true; state.venue = null; state.tally = null; state.voteWinner = '';
+    state.partyFirstFit = true; state.venue = null; state.tally = null;
     state.party = new PartyLib.Party({
       code, me: { name, mode }, leader,
       onChange: onPartyChange,
@@ -1128,7 +1162,7 @@
     state.party.start();
     tripUI.attach();
     if ($('partyGps').checked) startPartyGps();
-    setStatus('Party started. Invite friends: the meetup updates every time someone joins.', 'live');
+    setStatus('Party started. Invite friends: the meetup is revealed when the trip starts.', 'live');
   }
   let partyInfoText = '', lastRelayWarn = 0;
   function setPartyInfo(t) { partyInfoText = t; $('partyInfo').textContent = t; $('partyInfo').style.color = ''; }
@@ -1203,18 +1237,21 @@
       if (!state.party || state.anim) return;
       recalc({ full: true });
       const navigating = state.nav && state.nav.party;
-      if ((partyStructural || state.partyFirstFit) && !navigating) { fitResult(); state.partyFirstFit = false; }
+      if ((partyStructural || state.partyFirstFit) && !navigating) {
+        if (secretMeetup()) map.fitBounds(L.latLngBounds(state.friends.map((f) => [f.lat, f.lon])), padOpts()); else fitResult();
+        state.partyFirstFit = false;
+      }
       partyStructural = false;
       tripUI.onRoute();
-      if (!state.tripSpot) setStatus(`Meetup updated for ${state.friends.length} friends · live`, 'live');
+      if (!state.tripSpot) setStatus(`${state.friends.length} friends in · the meetup is revealed when the trip starts`, 'live');
       else setStatus('Trip in progress · live', 'live');
     }, structural ? 200 : 1200);
   }
   function leaveParty({ quiet = false } = {}) {
     if (!state.party) return;
-    endStartShow(); stopAnim(); tripUI.detach(); state.tripSpot = null;
+    endStartShow(); endReveal(); stopAnim(); tripUI.detach(); state.tripSpot = null;
     clearTimeout(partyRecalcTimer); partyRecalcTimer = 0;
-    state.party.leave(); state.party = null; stopPartyGps(); document.body.classList.remove('voting'); state.venue = null; state.tally = null; state.voteWinner = '';
+    state.party.leave(); state.party = null; stopPartyGps(); document.body.classList.remove('voting'); state.venue = null; state.tally = null;
     for (const f of [...state.friends]) removeFriend(f, { silent: true });
     $('partyIdle').hidden = false; $('partyLive').hidden = true; $('race').hidden = false;
     clearResult(); renderFriends(); afterFriendsChanged();
