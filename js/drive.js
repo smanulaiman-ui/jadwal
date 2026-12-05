@@ -29,16 +29,21 @@
   }
   const line = (pts) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: pts.map((p) => [p[1], p[0]]) } });
 
+  const tinted = (list) => ({ type: 'FeatureCollection', features: list.map((c) => ({ type: 'Feature', properties: { color: c.color },
+    geometry: { type: 'MultiLineString', coordinates: c.lines.map((l) => l.map((p) => [p[1], p[0]])) } })) });
+
   /**
    * host: the element to draw in. read(): the current picture, or null when the view should be hidden:
    *   { me: {lat, lon, heading, speed (m/s), at}, color, route: [[lat,lon]], spot: {lat, lon},
-   *     friends: [{id, lat, lon, color, initial, label}] }
+   *     friends: [{id, lat, lon, color, initial, label}],
+   *     conditions: [{id, color, lines: [[[lat,lon],[lat,lon]]], lat, lon, html, open()}] }   active road conditions
    */
   function create({ host, loadStyle, read, onTap, onChange, padding }) {
     let map = null, ready = false, failed = false, timer = 0, token = 0;
     let following = true, flat = localStorage.getItem('jadwal-flat') === '1';
     let arrow = null, flag = null, trail = [], heading = null, anchor = null, lastCamera = '', lastRoute = '';
-    const pins = new Map();
+    const pins = new Map(), badges = new Map();
+    let lastConditions = null;
     const state = () => ({ shown: !!map && ready && !host.hidden, following, flat, heading });
     const tell = () => onChange(state());
 
@@ -64,12 +69,29 @@
       m.on('load', () => {
         if (map !== m) return;
         for (const id of ['trail', 'route']) m.addSource(id, { type: 'geojson', data: line([]) });
+        m.addSource('conditions', { type: 'geojson', data: tinted([]) });
         const round = { 'line-cap': 'round', 'line-join': 'round' };
+        m.addLayer({ id: 'conditions', type: 'line', source: 'conditions', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': 9, 'line-opacity': 0.5 } });
         m.addLayer({ id: 'trail', type: 'line', source: 'trail', layout: round, paint: { 'line-color': '#8e8e93', 'line-width': 6, 'line-opacity': 0.55 } });
         m.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#000', 'line-width': 13, 'line-opacity': 0.55 } });
         m.addLayer({ id: 'route', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#0a84ff', 'line-width': 8 } });
-        ready = true; lastCamera = ''; lastRoute = ''; fold(); draw();
+        ready = true; lastCamera = ''; lastRoute = ''; lastConditions = null; fold(); draw();
       });
+    }
+
+    /** Tinted roads and badges for whatever is slow right now (the list changes with the clock). */
+    function drawConditions(list) {
+      const key = list.map((c) => c.id).join('|');
+      if (key === lastConditions) return;
+      lastConditions = key;
+      map.getSource('conditions').setData(tinted(list));
+      for (const b of badges.values()) b.remove();
+      badges.clear();
+      for (const c of list) {
+        const pin = marker(c.html, 'drive-cond').setLngLat([c.lon, c.lat]).addTo(map);
+        pin.getElement().onclick = (e) => { e.stopPropagation(); c.open(); };      // not a "move me here" tap
+        badges.set(c.id, pin);
+      }
     }
 
     function draw() {
@@ -94,13 +116,15 @@
       let from = 0, best = Infinity;
       p.route.forEach((q, i) => { const d = metres(here, q); if (d < best) { best = d; from = i; } });
       const route = [here, ...p.route.slice(best < 120 ? from + 1 : 0)];
-      const key = `${here}|${route.length}|${route[route.length - 1]}`;
+      const key = `${here}|${route.length}|${route[route.length >> 1]}|${route[route.length - 1]}`;
       if (key !== lastRoute) {
         lastRoute = key;
         map.getSource('route').setData(line(route));
         map.getSource('trail').setData(line(trail));
         map.setPaintProperty('route', 'line-color', p.color);
       }
+
+      drawConditions(p.conditions || []);
 
       if (!arrow) arrow = marker('<svg viewBox="0 0 24 24"><path d="M12 2.5 20 21l-8-4.2L4 21z"/></svg>', 'drive-arrow', { rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([here[1], here[0]]).addTo(map);
       arrow.setLngLat([here[1], here[0]]).setRotation(facing);
@@ -143,6 +167,8 @@
         if (arrow) arrow.remove(); if (flag) flag.remove();
         for (const pin of pins.values()) pin.remove();
         pins.clear(); arrow = flag = null;
+        for (const b of badges.values()) b.remove();
+        badges.clear(); lastConditions = null;
         if (map) map.remove();
         map = null; host.hidden = true; host.innerHTML = '';
         tell();

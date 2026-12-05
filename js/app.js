@@ -573,7 +573,7 @@
     const v = $('traffic').value;
     toast(v === 'auto' ? 'Traffic: automatic, by day and time.' : v === 'all' ? 'Worst case: every hotspot and rush hour on.' : 'Traffic ignored.');
   };
-  // conditions change with the clock: refresh every 5 minutes
+  // conditions change with the clock: refresh every 5 minutes, on a trip too
   setInterval(() => { if (!state.g) return; if (state.shown && !state.ride && !state.anim) recalc({ full: true }); else { hazardMap(); renderConditions(); } }, 5 * 60 * 1000);
 
   document.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => {
@@ -1090,6 +1090,21 @@
     else revealTimers.push(setTimeout(decide, quick ? 0 : 1100));
   }
   /* ---------------- driving view during a party ride ---------------- */
+  /** Road conditions for the driving view: the same ones the map shows (by time of day) plus my reports. */
+  function driveConditions() {
+    const g = state.g, ends = (s) => [[g.lat[g.segU[s]], g.lon[g.segU[s]]], [g.lat[g.segV[s]], g.lon[g.segV[s]]]];
+    const auto = (state.activeConds || []).map((h) => {
+      const security = h.type === 'security';
+      return { id: 'a:' + h.id, color: security ? '#5E5CE6' : '#FF9F0A', lines: h.segs.map(ends), lat: h.lat, lon: h.lon,
+        html: `<div class="cond-pin ${h.type}"><span class="ring"></span>${svg(security ? 'police' : 'traffic')}</div>`, open: () => showHotspot(h) };
+    });
+    const mine = [...state.hazards].map(([id, r]) => {
+      const style = HAZARD_STYLE[r.type];
+      return { id: 'r:' + id, color: style.color, lines: r.segs.map(ends), lat: r.at[0], lon: r.at[1],
+        html: `<div class="hazard-icon" style="background:${style.color}">${svg(style.icon)}</div>`, open: () => showReport(id) };
+    });
+    return [...auto, ...mine];
+  }
   let gpsTrack = null;
   let gpsFix = null;           // the latest raw GPS reading: heading and speed, finer than what the party shares
   /** What the driving view should show right now, or null to uncover the normal map (search race, vote). */
@@ -1102,7 +1117,7 @@
     const g = state.g, t = state.tripSpot.node;
     return {
       me: live ? gpsFix : { lat: me.lat, lon: me.lon, heading: null, speed: 0, at: 0 },
-      color: me.color.hex, route: routeLatLngs(me, route), spot: { lat: g.lat[t], lon: g.lon[t] },
+      color: me.color.hex, route: routeLatLngs(me, route), spot: { lat: g.lat[t], lon: g.lon[t] }, conditions: driveConditions(),
       friends: state.friends.map((f, k) => ({ f, r: state.routes[k] })).filter(({ f }) => !f.me)
         .map(({ f, r }) => ({ id: f.pid, lat: f.lat, lon: f.lon, color: f.color.hex, initial: initial(f.name), label: r ? `${f.name} · ${fmtMin(r.seconds)}` : f.name })),
     };
@@ -1503,5 +1518,5 @@
   });
   setupOffline();
   boot();
-  window.jadwal = { state, map, recalc, run, findPing, drive }; // handy for debugging in the console
+  window.jadwal = { state, map, recalc, run, findPing, drive, driveConditions }; // handy for debugging in the console
 })();

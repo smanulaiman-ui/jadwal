@@ -19,7 +19,9 @@ Release: the release/milestone tag it must land in, or `backlog`. `demo` = the l
 | U-015 | 2026-12-05 | audit | Confirm choices made while building: leader who presses Leave hands over after 5 min; a relocation goes to the fair point | js/trip.js, js/tripui.js | M | L | L | S | demo |
 | U-016 | 2026-12-05 | audit | 4-letter party codes (about 280,000) can be guessed on the public relay, exposing live locations; lengthen before real-world use | js/party.js newCode | L | L | M | S | backlog |
 | U-018 | 2026-12-05 | audit | Two relays: test on real phones (leave and return to the app, one relay blocked). Phones that each reach only a different relay cannot see each other | js/relay.js, js/party.js | H | L | H | S | demo |
+| U-020 | 2026-12-06 | plan | Automatic traffic: the map shows road conditions for the user's current time (e.g. Faizabad packed at 9 am). Basic version exists; check and extend the time patterns | js/conditions.js, js/app.js renderConditions | M | L | M | M | demo |
 
+- U-020: already in the app: with Traffic on Automatic, `conditions.js` picks hotspots by the phone's day and time, tints them on the map, slows routes, and refreshes every 5 minutes. Faizabad is Mon-Fri 8-10 am and 4-7:30 pm, so it does not show at weekends. Left to do: verify real hours and days per road (with U-002), add more roads, weekend patterns, maybe a "show conditions at another time" preview for the demo.
 - U-002: hotspot centres are approximate (Faizabad, Zero Point, Peshawar Mor, Khanna Pul, Koral, Committee Chowk, Blue Area, Faisal Mosque on Fridays, Red Zone, Serena). There is no free, key-less live-traffic feed, so these stand in for one.
 
 ## Done
