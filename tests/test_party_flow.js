@@ -79,6 +79,7 @@ function phone(name, { code, leader, lat, lon }) {
     setSpot: (s) => (p.spot = s), setNav: (on) => (p.nav = on), directions: () => [],
     myRoute: () => (state.party ? { metres: roadMetres(state.party.me.id), seconds: 600 } : null),
     playRace: (done) => { p.races = (p.races || 0) + 1; done(); }, openPlaces: () => { p.opened = (p.opened || 0) + 1; },
+    hasPlaces: () => !p.noPlaces,
     leaveParty: () => { p.removedFromParty = true; ui.detach(); state.party.leave(); state.party = null; },
   });
   state.party = new ctx.JadwalParty.Party({ code, leader, me: { name, mode: 'car' }, onChange: () => ui.sync() });
@@ -151,6 +152,16 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   ok(!A.trip.round && A.trip.spot.name === 'Cafe R' && same(A, B, C), 'all voted: every phone moves to the winner');
 
   console.log('\n-- one "no"');
+  console.log('-- relocating where there is nothing to vote on');
+  const s9 = spot(A), seen = C.races;
+  for (const p of [A, B, C]) p.noPlaces = true;
+  C.move(33.69, 73.05); await advance(3000);
+  await drift(C, 33.50);
+  C.press('Move the meetup'); await advance(2000);
+  A.press('Move'); B.press('Move'); await advance(30000);
+  ok(spot(A) !== s9 && same(A, B, C) && !A.trip.round && C.races === seen + 1, 'the search replays but no vote opens');
+  ok([A, B, C].every((p) => p.toasts.some((t) => /no vote/.test(t)) && p.$('tripMain').textContent !== 'Vote on a place'), 'and everyone is told why');
+  for (const p of [A, B, C]) p.noPlaces = false;
   const s2 = spot(A);
   C.move(33.69, 73.05); await advance(3000);
   await drift(C, 33.45);

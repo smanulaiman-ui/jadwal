@@ -608,11 +608,19 @@
     const closest = Math.min(...state.friends.map((f) => GraphLib.haversine(f.lat, f.lon, g.lat[t], g.lon[t])));
     return { cap: Math.max(100, closest / 2), centre: [g.lat[t], g.lon[t]] };
   }
+  const WIDE_M = 1500;          // a party vote looks this far when nothing is within the fair radius
+  const placeWithin = (lat, lon, metres) => state.g.pois.some((p) => GraphLib.haversine(lat, lon, p[0], p[1]) <= metres);
+  /** Would a vote around this spot have anything to offer? */
+  function hasPlaces(spot) {
+    const closest = Math.min(...state.friends.map((f) => GraphLib.haversine(f.lat, f.lon, spot.lat, spot.lon)));
+    return placeWithin(spot.lat, spot.lon, Math.max(WIDE_M, closest / 2));
+  }
   function renderVenues() {
     const g = state.g, ul = $('venues'); ul.innerHTML = ''; state.venueLayer.clearLayers();
     const vc = venueCap(); if (!vc) return;
     if (!g.pois.length) { ul.innerHTML = '<li class="empty">No café or restaurant data loaded yet.</li>'; return; }
-    const radius = vc.cap * (+$('radius').value / 100);
+    const widened = !!state.party && vc.cap < WIDE_M && !placeWithin(vc.centre[0], vc.centre[1], vc.cap);
+    const radius = (widened ? WIDE_M : vc.cap) * (+$('radius').value / 100);
     $('radius').disabled = false;
     $('radiusLabel').textContent = fmtKm(radius);
     const list = [];
@@ -622,7 +630,7 @@
     }
     list.sort((a, b) => a.d - b.d);
     $('venueHint').textContent = list.length
-      ? `${list.length} place${list.length > 1 ? 's' : ''} close enough to stay fair (max ${fmtKm(vc.cap)})`
+      ? (widened ? `Nothing very close: showing places up to ${fmtKm(WIDE_M)}` : `${list.length} place${list.length > 1 ? 's' : ''} close enough to stay fair (max ${fmtKm(vc.cap)})`)
       : `Nothing within ${fmtKm(radius)}. Meet at the ping itself.`;
     if (!list.length) ul.innerHTML = '<li class="empty">No cafés or restaurants this close to the fair point.</li>';
     state.venueLayer.addLayer(L.circle(vc.centre, { radius, color: '#0A84FF', weight: 1, dashArray: '4 6', fillOpacity: 0.05, interactive: false }));
@@ -639,7 +647,7 @@
     if (votes.length) ul.innerHTML = '';
     if (inParty && !locked) {
       const t = state.tally;
-      $('venueHint').textContent = !t || !t.voted ? 'Vote for a place: most votes wins'
+      $('venueHint').textContent = !t || !t.voted ? (widened ? `Vote: nothing very close, showing up to ${fmtKm(WIDE_M)}` : 'Vote for a place: most votes wins')
         : `${t.voted} of ${t.total} voted${t.tied ? ` · tie, coin flip: ${t.winner.name}` : ` · ${t.complete ? 'chosen' : 'leading'}: ${t.winner.name}`}`;
     }
     shown.forEach((v) => {
@@ -897,7 +905,7 @@
     return r ? r.metres : Infinity;
   }
   const tripUI = window.JadwalTripUI.create({
-    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, onVotes, openPlaces: showSuggest,
+    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, onVotes, hasPlaces, openPlaces: showSuggest,
     byHand: () => !$('partyGps').checked,
     haversine: GraphLib.haversine, directions: (r) => A.directions(state.g, r),
     colour: (i) => COLORS[i % COLORS.length].hex,

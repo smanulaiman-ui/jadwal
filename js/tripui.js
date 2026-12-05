@@ -37,13 +37,14 @@
       const s = (voted && ctx.computeSpot(voted)) || ctx.computeSpot(null);
       if (!s) return false;
       const now = Date.now();
-      P().setTrip({ status: 'going', spot: { lat: s.lat, lon: s.lon, name: s.name }, eta: s.eta, at: now, round: start ? 0 : now,
+      P().setTrip({ status: 'going', spot: { lat: s.lat, lon: s.lon, name: s.name }, eta: s.eta, at: now, moved: start ? 0 : now,
+        round: !start && (!ctx.hasPlaces || ctx.hasPlaces(s)) ? now : 0,      // nothing to vote on: no vote
         startedAt: start || !P().trip.startedAt ? now : P().trip.startedAt });
       return members.length > 0;
     }
     function endTrip() {
       const now = Date.now();
-      P().setTrip({ status: 'lobby', spot: null, endedAt: now, at: now, startedAt: 0, eta: 0, round: 0, cut: null });
+      P().setTrip({ status: 'lobby', spot: null, endedAt: now, at: now, startedAt: 0, eta: 0, round: 0, moved: 0, cut: null });
       sync();
     }
     function vote(reqId, yes) {
@@ -100,7 +101,8 @@
           ctx.toast(`New meetup spot: ${trip.spot.name}`, 6000);
           if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
           // a relocation: replay the search from where everyone is now, then offer places to vote on
-          if (trip.round && trip.round === trip.at && now - trip.round < INTRO_MS) {
+          if (trip.moved && trip.moved === trip.at && now - trip.moved < INTRO_MS) {
+            if (!trip.round) ctx.toast('No places near the new spot, so there is no vote', 5000);
             const shown = u, open = () => { if (u === shown && P() && P().trip.round && ctx.openPlaces) ctx.openPlaces(); };
             if (ctx.playRace) ctx.playRace(open); else open();
           }
@@ -157,7 +159,7 @@
         if (now - u.closeAt >= T.electionDelay(members, trip, me, now)) {
           u.closeAt = 0;
           const w = round.tally.winner, s = w && ctx.computeSpot(w);
-          party.setTrip(s ? { spot: { lat: s.lat, lon: s.lon, name: s.name }, eta: s.eta, round: 0 } : { round: 0 });
+          party.setTrip(s ? { spot: { lat: s.lat, lon: s.lon, name: s.name }, eta: s.eta, round: 0, moved: 0 } : { round: 0, moved: 0 });
           return;
         }
       } else u.closeAt = 0;

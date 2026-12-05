@@ -55,7 +55,8 @@ University group project.
    `node tests/test_algorithms.js` and make sure both suites pass.
 5. **Pins snap only to `graph.inMain` nodes** (largest strongly-connected component), so one-way roads can never make a friend unreachable.
 6. **Islamabad bounds**: `DEFAULT_BBOX = [33.47, 72.93, 33.76, 73.22]` (S, W, N, E), which includes Bahria Town & DHA. Reject pins outside `graph.bbox`.
-7. **Venue radius cap** = half the straight-line distance from the *closest* friend to the fair point (minimum 100 m).
+7. **Venue radius cap** = half the straight-line distance from the *closest* friend to the fair point (minimum 100 m). Exception: in a party, if nothing is within it,
+   places up to 1.5 km are offered; a relocation with nothing even there skips the vote.
 8. **Offline**: the graph must work with no internet after the first load. Never pre-download tile ranges; cache only viewed tiles. Never cache the party relays.
 9. Graph JSON format (shared by Python and JS):
    `nodes: [lat*1e6, lon*1e6, …]`, `segs: [u, v, length_dm, class, speed_kph, oneway(1=u→v only), nameIdx, …]` (stride 7),

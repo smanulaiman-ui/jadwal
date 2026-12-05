@@ -19,7 +19,7 @@
     electionStepMs: 8000,     // stagger so normally only one phone performs a shared action
   };
 
-  const emptyTrip = () => ({ rev: 0, by: '', status: 'lobby', leader: null, removed: [], spot: null, at: 0, startedAt: 0, endedAt: 0, eta: 0, round: 0, cut: null });
+  const emptyTrip = () => ({ rev: 0, by: '', status: 'lobby', leader: null, removed: [], spot: null, at: 0, startedAt: 0, endedAt: 0, eta: 0, round: 0, moved: 0, cut: null });
 
   /** Higher revision wins; same revision: the smaller author id wins. Commutative, so phones converge. */
   function mergeTrip(a, b) {
