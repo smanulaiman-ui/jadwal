@@ -21,7 +21,7 @@ trip as short as possible.
 - The meetup updates as people join or move
 - Everyone taps ready; once more than half are ready, a countdown starts the trip
 - The spot locks and each phone gets turn-by-turn directions
-- Moving the spot during a trip needs everyone's approval
+- Moving the spot during a trip needs everyone's approval, then places near the new spot are put to a vote
 - The party leader can remove members and end the trip
 
 **Roads and navigation**

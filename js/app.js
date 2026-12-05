@@ -602,7 +602,8 @@
 
   /* ---------------- nearby places: pop-up suggestions ---------------- */
   function venueCap() {
-    const g = state.g, t = state.fast && state.fast.meet >= 0 ? state.fast.meet : state.target;
+    // during a trip, places are offered around the locked ping
+    const g = state.g, t = state.tripSpot ? state.tripSpot.node : state.fast && state.fast.meet >= 0 ? state.fast.meet : state.target;
     if (t < 0) return 0;
     const closest = Math.min(...state.friends.map((f) => GraphLib.haversine(f.lat, f.lon, g.lat[t], g.lon[t])));
     return { cap: Math.max(100, closest / 2), centre: [g.lat[t], g.lon[t]] };
@@ -625,7 +626,7 @@
       : `Nothing within ${fmtKm(radius)}. Meet at the ping itself.`;
     if (!list.length) ul.innerHTML = '<li class="empty">No cafés or restaurants this close to the fair point.</li>';
     state.venueLayer.addLayer(L.circle(vc.centre, { radius, color: '#0A84FF', weight: 1, dashArray: '4 6', fillOpacity: 0.05, interactive: false }));
-    const inParty = !!state.party, locked = !!state.tripSpot, shown = list.slice(0, 24);
+    const inParty = !!state.party, locked = !!state.tripSpot && !state.tally, shown = list.slice(0, 24);
     const votes = inParty && state.tally ? state.tally.places : [];
     const keyOf = (v) => `${v.lat.toFixed(5)},${v.lon.toFixed(5)}`;
     // places others voted for stay on top, even if this phone's list would not include them
@@ -676,19 +677,22 @@
   }
   /** In a party, tapping a place is a vote (tap again to take it back). */
   function voteFor(v) {
-    if (state.tripSpot) return;
+    if (state.tripSpot && !state.tally) return;
     const mine = state.tally && state.tally.places.find((p) => p.voters.includes(state.party.me.id));
     const same = mine && mine.key === `${v.lat.toFixed(5)},${v.lon.toFixed(5)}`;
-    state.party.update({ pick: same ? null : { lat: v.lat, lon: v.lon, name: v.name, at: Date.now() } }, { urgent: true });
+    state.party.update({ pick: same ? null : { lat: v.lat, lon: v.lon, name: v.name, at: Math.max(Date.now(), (state.party.trip.round || 0) + 1) } }, { urgent: true });
     tripUI.sync();
   }
-  /** Votes changed (null while a trip is running). Once everyone has voted, every phone shows the winner. */
+  /** Votes changed (null when no vote is open). Before a trip, every phone shows the winner once all have voted. */
   function onVotes(t) {
     state.tally = t;
-    const w = t && t.complete ? t.winner : null;
+    const midTrip = !!(t && state.tripSpot), wasMidTrip = document.body.classList.contains('voting');
+    document.body.classList.toggle('voting', midTrip);        // keeps the places pop-up visible while navigating
+    if (wasMidTrip && !midTrip) hideSuggest();
+    const w = t && !midTrip && t.complete ? t.winner : null;
     if ((w ? w.key : '') !== state.voteWinner) {
       state.voteWinner = w ? w.key : '';
-      if (t) {
+      if (t && !midTrip) {
         state.venue = w ? { name: w.name, node: state.g.nearestNode(w.lat, w.lon) } : null;
         if (state.friends.length >= 2 && !state.anim) recalc({ full: true });
         if (w) toast(`${t.tied ? 'Tie: the coin flip picked' : 'The party chose'} ${w.name}`, 5000);
@@ -893,7 +897,7 @@
     return r ? r.metres : Infinity;
   }
   const tripUI = window.JadwalTripUI.create({
-    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, onVotes,
+    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, onVotes, openPlaces: showSuggest,
     byHand: () => !$('partyGps').checked,
     haversine: GraphLib.haversine, directions: (r) => A.directions(state.g, r),
     colour: (i) => COLORS[i % COLORS.length].hex,
@@ -1037,7 +1041,7 @@
     if (!state.party) return;
     stopAnim(); tripUI.detach(); state.tripSpot = null;
     clearTimeout(partyRecalcTimer); partyRecalcTimer = 0;
-    state.party.leave(); state.party = null; stopPartyGps(); state.venue = null; state.tally = null; state.voteWinner = '';
+    state.party.leave(); state.party = null; stopPartyGps(); document.body.classList.remove('voting'); state.venue = null; state.tally = null; state.voteWinner = '';
     for (const f of [...state.friends]) removeFriend(f, { silent: true });
     $('partyIdle').hidden = false; $('partyLive').hidden = true;
     clearResult(); renderFriends(); afterFriendsChanged();

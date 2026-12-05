@@ -403,7 +403,8 @@ details[open] > :not(summary) { animation: slide-up .35s var(--spring); }
   .nav-banner { top: calc(8px + env(safe-area-inset-top)); }
   .nav-bar { bottom: calc(126px + env(safe-area-inset-bottom)); }
   .sheet:not([data-sheet="peek"]) ~ .nav-bar { display: none; }           /* pulled-up sheet takes the space */
-  .navigating .suggest { display: none; }
+  .navigating:not(.voting) .suggest { display: none; }
+  .voting .nav-bar { display: none; }                                     /* the places pop-up takes its place */
   .navigating .toast { top: calc(104px + env(safe-area-inset-top)); }
   .leaflet-control-zoom { display: none; }                                  /* pinch to zoom, like Maps */
   .leaflet-bottom.leaflet-right { bottom: calc(118px + env(safe-area-inset-bottom)); }

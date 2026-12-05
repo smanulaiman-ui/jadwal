@@ -71,9 +71,11 @@ University group project.
 13. **Party**: every phone computes the meetup itself from the same member list (deterministic); there is no server or host.
     Publish at most every 12 s (`MIN_GAP_MS`), every 30 s during a trip (ntfy.sh allows ~250 messages a day per network).
     Members silent for 3 h expire, except during a trip. Keep the local (pins-on-one-device) mode working without the party.
-14. **Trip rules** (decided by the user; change only on request): the spot is locked once navigation starts. The ONLY way
-    to move it without approval from all members (silent ones included) is the party leader's choice right after removing
-    someone. All shared actions require `party.connected()` so a cut-off phone never acts for the others.
+14. **Trip rules** (decided by the user; change only on request): the spot is locked once navigation starts. It moves only
+    with approval from all members (silent ones included). After the leader removes someone, everyone is asked to carry on or
+    relocate. After any relocation every phone replays the search race, then members vote on places near the new ping
+    (90 s or until all online members voted) while they keep driving. All shared actions require `party.connected()` so a
+    cut-off phone never acts for the others.
     Before a trip, members vote on a nearby place (`pick`); most votes wins, a tie is a coin flip every phone computes
     identically (`tally` in trip.js), no votes means the fair point.
     Shared state travels on the normal member message (`tr`, higher `rev` wins).

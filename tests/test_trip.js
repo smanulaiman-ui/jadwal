@@ -87,6 +87,19 @@ test('place votes: majority wins, a tie is a coin flip every phone agrees on', (
   assert.strictEqual(t.winner, null); assert.strictEqual(t.voted, 0);
   assert.strictEqual(T.tally([m('a', { pick: { lat: 'x', lon: 73, at: 5 } }), m('b')], {}, 'abcd').voted, 0);
 });
+test('removal asks everyone; the place vote after a relocation closes when all online voted or in 90 s', () => {
+  const trip = { ...T.emptyTrip(), status: 'going', at: 100, cut: { id: 'z', name: 'Zed', at: 200 } };
+  let r = T.requests([m('a'), m('b', { votes: { 'cut:z:200': true } })], [], trip, NOW)[0];
+  assert.strictEqual(r.why, 'removed'); assert.strictEqual(r.approved, false); assert.deepStrictEqual(r.waiting.map((x) => x.id), ['a']);
+  r = T.requests([m('a', { votes: { 'cut:z:200': false } }), m('b')], [], trip, NOW)[0];
+  assert.strictEqual(r.rejected, true);                                      // one "carry on" keeps the spot
+  assert.strictEqual(T.requests([m('a')], [], { ...trip, at: 300 }, NOW).length, 0);   // already relocated since
+  const open = { status: 'going', round: NOW - 1000 }, pick = { lat: 33.7, lon: 73, name: 'X', at: NOW };
+  assert.strictEqual(T.voteRound([m('a')], { status: 'going', round: 0 }, NOW, 'k'), null);
+  assert.strictEqual(T.voteRound([m('a', { pick }), m('b')], open, NOW, 'k').done, false);
+  assert.strictEqual(T.voteRound([m('a', { pick }), m('b', { seen: NOW - 10 * 60 * 1000 })], open, NOW, 'k').done, true);  // offline members do not block
+  assert.strictEqual(T.voteRound([m('a'), m('b')], open, NOW + 90000, 'k').done, true);
+});
 test('only one phone acts first: the leader, then by id', () => {
   const ms = [m('a'), m('b'), m('c')];
   assert.strictEqual(T.electionDelay(ms, { leader: 'c' }, 'c', NOW), 0);

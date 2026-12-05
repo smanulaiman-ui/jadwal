@@ -203,7 +203,9 @@
       this.lastSent = Date.now();
       clearTimeout(this.pending); this.pending = null;
       const me = this.me;
-      const m = { v: 1, k: 'm', id: me.id, n: me.name, mode: me.mode, lat: me.lat, lon: me.lon, ts: Date.now(),
+      // never reuse a timestamp: receivers treat (phone, ts) as one message and drop the repeat
+      this.stamp = Math.max(Date.now(), (this.stamp || 0) + 1);
+      const m = { v: 1, k: 'm', id: me.id, n: me.name, mode: me.mode, lat: me.lat, lon: me.lon, ts: this.stamp,
         ready: me.ready || undefined, move: me.move || undefined, pick: me.pick || undefined,
         votes: Object.keys(me.votes).length ? me.votes : undefined, tr: this.trip.rev ? this.trip : undefined };
       this.receive(m);                                         // show myself instantly

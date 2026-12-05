@@ -31,3 +31,4 @@ Release: the release/milestone tag it must land in, or `backlog`. `demo` = the l
 | — | 2026-12-03 | Party mode: friends join by code, live locations, reroute on join | js/party.js via the ntfy.sh relay; tested with two separate browsers |
 | — | 2026-12-03 | Transport-aware fairness (car / bus / on foot) | per-friend costs + start delays in algorithms.js; 20 mixed-mode test cities pass |
 | U-017 | 2026-12-05 | Delete relay-test.html once the party relay is chosen | Deleted: both relays are now used |
+| U-019 | 2026-12-06 | Relocation replays the search animation and votes on places; removal asks everyone to carry on or relocate | js/tripui.js, js/trip.js; covered by both trip tests |

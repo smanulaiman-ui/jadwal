@@ -78,6 +78,7 @@ function phone(name, { code, leader, lat, lon }) {
     },
     setSpot: (s) => (p.spot = s), setNav: (on) => (p.nav = on), directions: () => [],
     myRoute: () => (state.party ? { metres: roadMetres(state.party.me.id), seconds: 600 } : null),
+    playRace: (done) => { p.races = (p.races || 0) + 1; done(); }, openPlaces: () => { p.opened = (p.opened || 0) + 1; },
     leaveParty: () => { p.removedFromParty = true; ui.detach(); state.party.leave(); state.party = null; },
   });
   state.party = new ctx.JadwalParty.Party({ code, leader, me: { name, mode: 'car' }, onChange: () => ui.sync() });
@@ -140,6 +141,14 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   B.press('Move'); await advance(25000);
   ok(spot(A) !== s1 && same(A, B, C), 'all approve: the new spot reaches every phone');
   ok(!A.prompt() && !B.prompt() && !C.prompt(), 'prompts close');
+  ok([A, B, C].every((p) => p.races === 2 && p.opened === 1), 'after relocating every phone replays the search and offers places');
+  ok([A, B, C].every((p) => p.$('tripMain').textContent === 'Vote on a place' && p.nav), 'a place vote opens while everyone keeps navigating');
+  const choose = async (p, name, lat) => { p.party.update({ pick: { lat, lon: 73.05, name, at: p.trip.round + 1 } }, { urgent: true }); await advance(2000); };
+  await choose(A, 'Cafe R', 33.70);
+  await choose(B, 'Cafe R', 33.70);
+  ok(A.trip.round > 0 && /2 of 3 voted · leading: Cafe R/.test(C.$('tripSub').textContent), 'the vote waits for the last member: ' + C.$('tripSub').textContent);
+  await choose(C, 'Cafe S', 33.68); await advance(5000);
+  ok(!A.trip.round && A.trip.spot.name === 'Cafe R' && same(A, B, C), 'all voted: every phone moves to the winner');
 
   console.log('\n-- one "no"');
   const s2 = spot(A);
@@ -168,10 +177,14 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   ok(/Remove Chand/.test(A.prompt()), 'removal asks for confirmation');
   A.press('Remove'); await advance(3000);
   ok(C.removedFromParty && /You were removed/.test(C.prompt()), 'the removed member is told and taken out');
-  ok(/New meetup|new meetup/.test(A.prompt()), 'the leader is offered a new meetup or carry on');
-  const s3 = spot(A);
-  A.press('New meetup now'); await advance(3000);
-  ok(spot(A) !== s3 && same(A, B), 'the new spot applies without any vote');
+  ok(/Chand was removed/.test(A.prompt()) && /Chand was removed/.test(B.prompt()), 'everyone is asked to carry on or relocate');
+  const s3 = spot(A), races = A.races;
+  A.press('Relocate'); await advance(3000);
+  ok(spot(A) === s3, 'the leader alone cannot relocate');
+  B.press('Relocate'); await advance(30000);
+  ok(spot(A) !== s3 && same(A, B) && A.trip.round > 0 && A.races === races + 1 && !B.prompt(), 'both agree: new spot, replayed search, new place vote');
+  await advance(100000);
+  ok(!A.trip.round && A.$('tripMain').textContent !== 'Vote on a place', 'with no votes the vote closes after 90 s and the ping stays');
   C.rejoin(); await advance(10000);
   ok(C.removedFromParty && A.party.list().length === 2, 'a removed member cannot silently rejoin');
 

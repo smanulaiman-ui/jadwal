@@ -15,10 +15,11 @@
     offlineMs: 180000,        // nothing received for 3 min = offline (heartbeat is 90 s)
     driftMetres: 5000,        // this much farther from the spot than the closest approach
     driftHits: 2,             // GPS location updates in a row (a pin moved by hand counts at once)
+    placeVoteMs: 90000,       // after a relocation, voting on places stays open this long
     electionStepMs: 8000,     // stagger so normally only one phone performs a shared action
   };
 
-  const emptyTrip = () => ({ rev: 0, by: '', status: 'lobby', leader: null, removed: [], spot: null, at: 0, startedAt: 0, endedAt: 0, eta: 0 });
+  const emptyTrip = () => ({ rev: 0, by: '', status: 'lobby', leader: null, removed: [], spot: null, at: 0, startedAt: 0, endedAt: 0, eta: 0, round: 0, cut: null });
 
   /** Higher revision wins; same revision: the smaller author id wins. Commutative, so phones converge. */
   function mergeTrip(a, b) {
@@ -70,6 +71,19 @@
     return { places: list, winner: top[flip] || null, tied, voted, total: members.length, complete: members.length >= 2 && voted === members.length };
   }
 
+  /**
+   * The place vote that follows a relocation (trip.round = when it opened), or null if none is running.
+   * It is done once every online member has voted, or when the time is up.
+   */
+  function voteRound(members, trip, now, seed) {
+    if (trip.status !== 'going' || !trip.round) return null;
+    const t = tally(members, { endedAt: trip.round }, seed);
+    const online = members.filter((m) => isOnline(m, now));
+    t.complete = online.length > 0 && online.every((m) => t.places.some((p) => p.voters.includes(m.id)));
+    const remaining = Math.max(0, trip.round + RULES.placeVoteMs - now);
+    return { tally: t, remaining, done: t.complete || !remaining };
+  }
+
   /** Members who left less than 5 min ago: everyone waits for them. */
   function waitingRejoin(left, trip, now) {
     return left.filter((l) => !trip.removed.includes(l.id) && l.at + RULES.rejoinMs > now)
@@ -88,6 +102,8 @@
       const due = l.at + RULES.rejoinMs;
       if (!trip.removed.includes(l.id) && due <= now && due > trip.at) out.push({ id: `left:${l.id}:${l.at}`, by: null, at: due, why: 'left', who: l.name });
     }
+    // someone was removed: everyone decides whether to carry on or relocate
+    if (trip.cut && trip.cut.at > trip.at) out.push({ id: `cut:${trip.cut.id}:${trip.cut.at}`, by: null, at: trip.cut.at, why: 'removed', who: trip.cut.name });
     for (const r of out) {
       const voters = members.filter((m) => m.id !== r.by);
       r.rejected = voters.some((m) => m.votes && m.votes[r.id] === false);
@@ -139,7 +155,7 @@
     return true;
   }
 
-  const api = { RULES, emptyTrip, mergeTrip, isOnline, readiness, tally, waitingRejoin, requests, openRequest, nextLeader, electionDelay, driftTracker, stepDrift };
+  const api = { RULES, emptyTrip, mergeTrip, isOnline, readiness, tally, voteRound, waitingRejoin, requests, openRequest, nextLeader, electionDelay, driftTracker, stepDrift };
   root.JadwalTrip = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
