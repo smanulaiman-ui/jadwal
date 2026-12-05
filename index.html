@@ -38,7 +38,7 @@
       <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="13" cy="4.5" r="1.8"/><path d="m10 21 2-6-2.5-2.5L11 8l3 2.5 3 1"/><path d="m11 8-3.5 2L6 13"/><path d="m12 15 3 2 1 4"/></symbol>
       <symbol id="i-traffic" viewBox="0 0 24 24"><rect x="8" y="2.5" width="8" height="19" rx="4"/><circle cx="12" cy="7" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="17" r="1.5"/></symbol>
       <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17h.01"/></symbol>
-      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 3 7.8 7 9.5 4-1.7 7-5.2 7-9.5V6z"/></symbol>
+      <symbol id="i-police" viewBox="0 0 24 24"><path d="M12 2.8c2.1 1.5 4.4 2.2 7 2.2v6c0 4.8-2.9 8.2-7 10.2-4.1-2-7-5.4-7-10.2V5c2.6 0 4.9-.7 7-2.2z"/><path d="m12 7.8 1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.2-2.4 1.2.5-2.6-1.9-1.8 2.6-.4z"/></symbol>
       <symbol id="i-steer" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M3.8 10.5h6.3M13.9 10.5h6.3M12 14v6.5"/></symbol>
       <symbol id="i-nav" viewBox="0 0 24 24"><path d="M20 4 4 11l7 2 2 7z"/></symbol>
       <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></symbol>
@@ -179,10 +179,10 @@
             <summary class="row action"><span class="ic tint-red"><svg><use href="#i-warn"/></svg></span>
               <span class="grow"><b>Report a Problem</b><small>Only if you see something the app doesn't know</small></span><svg class="chev rot"><use href="#i-chevron"/></svg></summary>
             <div class="tools">
-              <button class="tool" data-tool="block">Road closed</button>
-              <button class="tool" data-tool="checkpoint">Police stop</button>
-              <button class="tool" data-tool="jam">Traffic jam</button>
-              <button class="tool" data-tool="clear">Remove</button>
+              <button class="tool" data-tool="block"><svg><use href="#i-xmark"/></svg>Road closed</button>
+              <button class="tool" data-tool="checkpoint"><svg><use href="#i-police"/></svg>Police stop</button>
+              <button class="tool" data-tool="jam"><svg><use href="#i-warn"/></svg>Traffic jam</button>
+              <button class="tool" data-tool="clear"><svg><use href="#i-minus"/></svg>Remove</button>
             </div>
             <div class="tool-foot"><span id="hazardCount">No reports.</span><button id="clearHazards" class="text-btn">Clear all</button></div>
           </details>
@@ -275,7 +275,15 @@
     </dialog>
 
     <div id="toast" class="toast" hidden></div>
-    <div id="loading" class="loading"><div class="spinner"></div><p id="loadingText">Loading…</p></div>
+    <div id="loading" class="loading">
+      <div class="splash" aria-hidden="true">
+        <i class="splash-ring"></i><i class="splash-ring"></i><i class="splash-ring"></i>
+        <i class="splash-dot"></i><i class="splash-dot"></i><i class="splash-dot"></i>
+        <svg class="splash-pin" viewBox="18 11 28 36"><path d="M32 11.5c-7.5 0-13.5 5.8-13.5 13.1 0 9.4 13.5 21.4 13.5 21.4s13.5-12 13.5-21.4c0-7.3-6-13.1-13.5-13.1z" fill="#fff"/><circle cx="32" cy="24.6" r="5" fill="#4369FA"/></svg>
+      </div>
+      <b class="splash-name">Jadwal</b>
+      <p id="loadingText">Loading…</p>
+    </div>
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>

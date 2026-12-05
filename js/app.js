@@ -15,7 +15,7 @@
   const MODE_INFO = { car: { label: 'Car', icon: 'car' }, moto: { label: 'Bike', icon: 'moto' }, bus: { label: 'Bus', icon: 'bus' }, walk: { label: 'On foot', icon: 'walk' } };
   const HAZARD_STYLE = {
     block: { color: '#FF453A', icon: 'xmark', label: 'Road closed', reach: 150 },
-    checkpoint: { color: '#5E5CE6', icon: 'shield', label: 'Police stop (+7 min)', reach: 150 },
+    checkpoint: { color: '#5E5CE6', icon: 'police', label: 'Police stop (+7 min)', reach: 150 },
     jam: { color: '#FF9F0A', icon: 'warn', label: 'Traffic jam (3× slower)', reach: 500 },
   };
   const VENUE_ICON = { cafe: 'cup', ice_cream: 'cup', restaurant: 'fork', fast_food: 'fork', food_court: 'fork', cinema: 'film' };
@@ -25,6 +25,7 @@
   const $ = (id) => document.getElementById(id);
   const touchUI = matchMedia('(pointer: coarse)').matches;
   const mobileMQ = matchMedia('(max-width: 800px)');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const tapWord = touchUI ? 'Tap' : 'Click';
   const state = {
     g: null, friends: [], tool: null, basemap: null,
@@ -517,9 +518,10 @@
       : `${act.length ? `${act.length} slow spot${act.length > 1 ? 's' : ''} right now` : 'Main roads look clear'}${isPeak() ? ' · rush hour' : ''}${v === 'all' ? ' (worst case)' : ''}`;
     drawConditions();
     const ul = $('condList'); ul.innerHTML = '';
-    act.slice(0, 6).forEach((h) => {
+    // checkpoints first, so a long rush-hour list never cuts them off
+    [...act].sort((a, b) => (b.type === 'security') - (a.type === 'security')).slice(0, 6).forEach((h) => {
       const li = document.createElement('li'); li.className = 'cond';
-      li.innerHTML = `<span class="grow">${escapeHtml(h.name)}<small>${escapeHtml(h.why)}</small></span>
+      li.innerHTML = `<span class="cond-badge ${h.type}">${svg(h.type === 'security' ? 'police' : 'traffic')}</span><span class="grow">${escapeHtml(h.name)}<small>${escapeHtml(h.why)}</small></span>
         <span class="tag ${h.type}">${h.type === 'security' ? 'Checkpoints' : `${h.factor}× slower`}</span>`;
       li.onclick = () => { map.setView([h.lat, h.lon], 15); peekOnMobile(); };
       ul.appendChild(li);
@@ -539,7 +541,7 @@
       const effect = h.type === 'security' ? 'Police checkpoints: expect stops' : `Usually ${h.factor}× slower now`;
       L.marker([h.lat, h.lon], { pane: 'hazards', zIndexOffset: 300,
         icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-          html: `<div class="cond-pin ${h.type}"><span class="ring"></span>${svg(h.type === 'security' ? 'shield' : 'traffic')}</div>` }) })
+          html: `<div class="cond-pin ${h.type}"><span class="ring"></span>${svg(h.type === 'security' ? 'police' : 'traffic')}</div>` }) })
         .bindTooltip(`<b>${escapeHtml(h.name)}</b><br>${escapeHtml(h.why)}<br><small>${effect}</small>`, { direction: 'top', offset: [0, -14] })
         .addTo(state.condLayer);
     }
@@ -673,10 +675,46 @@
     if (state.target < 0) return;
     const box = $('suggest');
     if (box.hidden) { box.classList.add('fresh'); setTimeout(() => box.classList.remove('fresh'), 900); }   // cards animate in once
-    box.hidden = false; renderVenues();
+    settleSuggest(); box.hidden = false; renderVenues();
     if (mobileMQ.matches) setSheet('peek');
   }
-  function hideSuggest() { $('suggest').hidden = true; if (!state.venue) state.venueLayer.clearLayers(); }
+  let leaving = null;
+  function settleSuggest() {
+    if (leaving) { leaving.onfinish = null; leaving.cancel(); leaving = null; }
+    $('suggest').style.transform = '';
+  }
+  function hideSuggest() { $('suggest').hidden = true; settleSuggest(); if (!state.venue) state.venueLayer.clearLayers(); }
+  /** The person closing the pop-up (X, swipe down, tap on the map, Esc): slide it away. */
+  function dismissSuggest() {
+    const box = $('suggest');
+    if (box.hidden || leaving) return;
+    if (reducedMotion.matches || !box.animate) { hideSuggest(); return; }
+    leaving = box.animate([{ transform: box.style.transform || 'none', opacity: 1 }, { transform: 'translateY(70%)', opacity: 0 }],
+      { duration: 220, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
+    leaving.onfinish = hideSuggest;
+  }
+  /** Is the pop-up on screen and safe to close by accident? (not during a mid-trip vote) */
+  const suggestOpen = () => !$('suggest').hidden && !!$('suggest').offsetParent && !document.body.classList.contains('voting');
+  (function suggestSwipe() {
+    const box = $('suggest'), head = box.querySelector('.suggest-head');
+    let d = null;
+    head.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary || e.button || e.target.closest('button') || !suggestOpen()) return;
+      d = { id: e.pointerId, y: e.clientY, t: e.timeStamp };
+      head.setPointerCapture(e.pointerId); box.classList.add('dragging');
+    });
+    head.addEventListener('pointermove', (e) => {
+      if (d && e.pointerId === d.id) box.style.transform = `translateY(${Math.max(0, e.clientY - d.y)}px)`;
+    });
+    const end = (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      const dy = e.clientY - d.y, flick = dy > 20 && dy / Math.max(16, e.timeStamp - d.t) > 0.5;
+      d = null; box.classList.remove('dragging');
+      if (e.type === 'pointerup' && (dy > 70 || flick)) dismissSuggest(); else box.style.transform = '';
+    };
+    head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+  })();
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && suggestOpen()) dismissSuggest(); });
   function chooseVenue(v) {
     state.venue = { name: v.name, node: state.g.nearestNode(v.lat, v.lon) };
     $('backToFair').hidden = false;
@@ -710,7 +748,7 @@
   }
   $('backToFair').onclick = () => { state.venue = null; $('backToFair').hidden = true; recalc({ full: true }); renderVenues(); doneStatus(); };
   $('radius').oninput = renderVenues;
-  $('suggestClose').onclick = hideSuggest;
+  $('suggestClose').onclick = dismissSuggest;
   $('showPlaces').onclick = showSuggest;
 
   /* ---------------- group ride (simulation) + real GPS navigation ---------------- */
@@ -929,6 +967,7 @@
     $('partyCodeInput').value = code;
     $('partyName').value = localStorage.getItem('jadwal-name') || '';
     document.querySelectorAll('#partyMode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === partyMode));
+    $('partyDialog').returnValue = '';
     $('partyDialog').showModal();
     setTimeout(() => ($('partyName').value ? $('partyGo') : $('partyName')).focus(), 50);
   }
@@ -936,6 +975,13 @@
     partyMode = b.dataset.mode;
     document.querySelectorAll('#partyMode button').forEach((x) => x.classList.toggle('active', x === b));
   }));
+  (function dialogBackdrop() {
+    const d = $('partyDialog');
+    const outside = (e) => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+    let from = false;
+    d.addEventListener('pointerdown', (e) => { from = outside(e); });
+    d.addEventListener('click', (e) => { if (from && outside(e)) d.close('cancel'); from = false; });
+  })();
   $('partyStart').onclick = () => openPartyDialog('start');
   $('partyJoinBtn').onclick = () => openPartyDialog('join');
   $('partyDialog').addEventListener('close', () => {
@@ -1078,26 +1124,44 @@
   function peekOnMobile() { if (mobileMQ.matches) setSheet('peek'); }
   setSheet('half');
   $('panelToggle').onclick = () => setSheet(panel.dataset.sheet === 'peek' ? 'half' : 'peek');
+  /** Drag from the handle or header (anywhere when collapsed). A flick or a 60px drag moves a step; a long drag snaps to the nearest. */
   (function sheetDrag() {
-    const h = $('sheetHandle'), NEXT = { peek: 'half', half: 'full', full: 'half' };
-    let startY = null, startH = 0, moved = false;
-    h.addEventListener('pointerdown', (e) => {
-      startY = e.clientY; startH = panel.getBoundingClientRect().height; moved = false;
-      panel.classList.add('dragging'); h.setPointerCapture(e.pointerId);
+    const grab = $('sheetHandle'), NEXT = { peek: 'half', half: 'full', full: 'half' };
+    const stops = () => [['peek', 118], ['half', window.innerHeight * 0.5], ['full', window.innerHeight - 56]];
+    let d = null;
+    panel.addEventListener('pointerdown', (e) => {
+      if (!mobileMQ.matches || !e.isPrimary || e.button || e.target.closest('.sheet-head button')) return;
+      const onTop = !!e.target.closest('.grabber, .sheet-head');
+      if (!onTop && panel.dataset.sheet !== 'peek') return;      // an open sheet scrolls its content instead
+      d = { id: e.pointerId, y: e.clientY, h: panel.getBoundingClientRect().height, moved: false,
+        onGrab: !!e.target.closest('.grabber'), trail: [[e.timeStamp, e.clientY]] };
     });
-    h.addEventListener('pointermove', (e) => {
-      if (startY === null) return;
-      const dy = startY - e.clientY; if (Math.abs(dy) > 6) moved = true;
-      panel.style.height = Math.max(90, Math.min(window.innerHeight - 50, startH + dy)) + 'px';
+    window.addEventListener('pointermove', (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      const dy = d.y - e.clientY;
+      if (!d.moved && Math.abs(dy) <= 6) return;
+      if (!d.moved) { d.moved = true; panel.classList.add('dragging'); try { panel.setPointerCapture(d.id); } catch (err) { /* released */ } }
+      const s = stops(), min = s[0][1], max = s[2][1], h = d.h + dy;
+      panel.style.height = (h > max ? max + (h - max) * 0.2 : h < min ? min + (h - min) * 0.2 : h) + 'px';   // rubber band
+      d.trail.push([e.timeStamp, e.clientY]);
+      while (d.trail.length > 2 && e.timeStamp - d.trail[0][0] > 100) d.trail.shift();
     });
-    const end = () => {
-      if (startY === null) return;
-      const frac = panel.getBoundingClientRect().height / window.innerHeight;
-      startY = null; panel.classList.remove('dragging'); panel.style.height = '';
-      setSheet(!moved ? NEXT[panel.dataset.sheet] : frac < 0.3 ? 'peek' : frac < 0.68 ? 'half' : 'full');
+    const end = (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      const { moved, onGrab, trail, h: startH } = d; d = null;
+      if (!moved) { if (onGrab && e.type === 'pointerup') setSheet(NEXT[panel.dataset.sheet]); return; }
+      const h = panel.getBoundingClientRect().height, s = stops();
+      const speed = (trail[0][1] - e.clientY) / Math.max(16, e.timeStamp - trail[0][0]);    // px per ms, up is positive
+      const near = s.reduce((best, x) => (Math.abs(x[1] - h) < Math.abs(best[1] - h) ? x : best));
+      const wouldReturn = Math.abs(near[1] - startH) < 20;
+      const dir = Math.abs(speed) > 0.3 ? Math.sign(speed) : wouldReturn && Math.abs(h - startH) > 60 ? Math.sign(h - startH) : 0;
+      const pos = dir > 0 ? (s.find(([, v]) => v > h + 10) || s[2])[0]
+        : dir < 0 ? ([...s].reverse().find(([, v]) => v < h - 10) || s[0])[0] : near[0];
+      panel.classList.remove('dragging'); void panel.offsetHeight; panel.style.height = '';
+      setSheet(pos);
     };
-    h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
-    h.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(NEXT[panel.dataset.sheet]); } });
+    window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+    grab.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(NEXT[panel.dataset.sheet]); } });
   })();
   if ('ResizeObserver' in window) new ResizeObserver(() => map.invalidateSize({ pan: false })).observe($('map'));
   else window.addEventListener('resize', () => map.invalidateSize());
@@ -1105,6 +1169,7 @@
   map.on('click', (e) => {
     if (!state.g) return;
     if (state.tool) { onHazardClick(e.latlng.lat, e.latlng.lng); return; }
+    if (suggestOpen()) { dismissSuggest(); return; }      // first tap on the map just closes the pop-up
     if (state.party) {          // in a party you can only set your own spot
       const me = state.friends.find((f) => f.me);
       if (!inArea(e.latlng.lat, e.latlng.lng)) { toast('That spot is outside the mapped Islamabad area.'); return; }
@@ -1188,7 +1253,9 @@
       flood.reset();
       const src = { file: 'saved data', cache: 'offline copy', overpass: 'live OpenStreetMap download' }[from];
       setStatus(`${fmtInt(graph.mainSize)} intersections ready (${src})`, 'ok');
-      overlay.classList.add('hidden');
+      const wait = reducedMotion.matches ? 0 : 1500 - performance.now();      // measured from page open
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      overlay.classList.add('hidden'); document.body.classList.add('ready');
       hazardMap(); renderConditions(); renderFriends();
       const pm = location.hash.match(/party=([a-z0-9]+)/);
       if (pm) openPartyDialog('join', pm[1]);
