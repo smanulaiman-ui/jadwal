@@ -27,6 +27,7 @@ University group project.
 | `js/algorithms.js` | `MinHeap`, `MODES`, `buildCosts(g, hazards, traffic, mode)`, `sequential` / `simultaneous` / `toTarget` (accept one cost array **or one per friend**, plus per-friend start `offsets`), `path`, `directions` |
 | `js/conditions.js` | Automatic road conditions: known Islamabad/Rawalpindi hotspots with days/hours → hazards on major roads (no user input) |
 | `js/trip.js` | Pure trip rules: ready-up + 2:30 majority countdown, relocation approvals, 5 min rejoin window, offline members, leader hand-over, drift trigger (5 km farther from the spot), state merge |
+| `js/drive.js` | Driving view during a party ride: a flat MapLibre map over the Leaflet one that turns with your heading (or north-up), arrow, faded trail, friends' arrival times; falls back to the Leaflet navigation without WebGL |
 | `js/tripui.js` | Trip screens: ready-up card, question prompts, leader remove / end trip, turn banner + follow camera |
 | `js/party.js` | Party sync over **two** free relays at once: **ntfy.sh** (POST to publish, EventSource to listen, 12 h replay, topic = `jadwal-<4-letter code>`) and `js/relay.js` |
 | `js/relay.js` | Backup relay: HiveMQ public MQTT broker over wss. AES-GCM encrypted, topic and key derived from the code (PBKDF2), one retained message per phone (12 h expiry) |
@@ -92,6 +93,7 @@ node scripts/serve.js           # or: python -m http.server 8000; then open http
 # phone testing: http://localhost:8000/emulator.html, or Chrome F12 → Ctrl+Shift+M (device mode + Sensors for fake GPS)
 node tests/test_algorithms.js   # algorithm correctness
 node tests/test_trip.js && node tests/test_party_flow.js   # party trip rules and multi-phone behaviour
+node tests/test_drive.js        # driving view: direction and speed maths
 pip install osmnx && python scripts/extract_graph.py   # real road data -> data/islamabad_graph.json
 ```
 Opening `index.html` as a `file://` URL will NOT work (fetch + service worker need http).

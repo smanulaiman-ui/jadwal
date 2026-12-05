@@ -248,6 +248,14 @@
       <div class="suggest-foot"><span id="condNote"></span><button id="condRemove" class="text-btn destructive" hidden>Remove report</button></div>
     </div>
 
+    <!-- Driving view: covers the map during a party ride -->
+    <div id="drive" class="drive" hidden></div>
+    <div id="driveSpeed" class="drive-speed" hidden><b>0</b><small>km/h</small></div>
+    <div id="driveTools" class="drive-tools" hidden>
+      <button id="driveRecenter" class="drive-btn" hidden><svg><use href="#i-locate"/></svg><span>Recenter</span></button>
+      <button id="driveMode" class="drive-btn"><svg><use href="#i-nav"/></svg><span>Turning</span></button>
+    </div>
+
     <!-- Party trip: turn banner, arrival bar and questions -->
     <div id="navBanner" class="nav-banner" hidden aria-live="polite">
       <span id="navArrow" class="nav-arrow"></span>
@@ -329,6 +337,7 @@
   <script src="js/relay.js"></script>
   <script src="js/party.js"></script>
   <script src="js/basemap.js"></script>
+  <script src="js/drive.js"></script>
   <script src="js/tripui.js"></script>
   <script src="js/app.js"></script>
 </body>

@@ -71,5 +71,17 @@
     return 'raster';
   }
 
-  root.JadwalBasemap = { addBasemap };
+  /** A fresh copy of the recoloured style, for a second map (the driving view). */
+  let styleText = null;
+  async function loadStyle() {
+    if (!webglOK()) throw new Error('no WebGL');
+    if (!styleText) {
+      const res = await fetch(STYLE_URL);
+      if (!res.ok) throw new Error('style ' + res.status);
+      styleText = JSON.stringify(restyle(await res.json()));
+    }
+    return JSON.parse(styleText);
+  }
+
+  root.JadwalBasemap = { addBasemap, loadStyle };
 })(typeof window !== 'undefined' ? window : globalThis);

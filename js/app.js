@@ -1089,6 +1089,46 @@
     }, 1000), setTimeout(decide, 2800));
     else revealTimers.push(setTimeout(decide, quick ? 0 : 1100));
   }
+  /* ---------------- driving view during a party ride ---------------- */
+  let gpsTrack = null;
+  let gpsFix = null;           // the latest raw GPS reading: heading and speed, finer than what the party shares
+  /** What the driving view should show right now, or null to uncover the normal map (search race, vote). */
+  function drivePicture() {
+    if (!state.nav || !state.nav.party || !state.tripSpot || state.anim) return null;
+    if (document.body.classList.contains('voting') || document.body.classList.contains('starting')) return null;
+    const i = state.friends.findIndex((f) => f.me), me = state.friends[i], route = state.routes[i];
+    if (!me || !route || state.target < 0) return null;
+    const live = $('partyGps').checked && gpsFix && Date.now() - gpsFix.at < 30000;
+    const g = state.g, t = state.tripSpot.node;
+    return {
+      me: live ? gpsFix : { lat: me.lat, lon: me.lon, heading: null, speed: 0, at: 0 },
+      color: me.color.hex, route: routeLatLngs(me, route), spot: { lat: g.lat[t], lon: g.lon[t] },
+      friends: state.friends.map((f, k) => ({ f, r: state.routes[k] })).filter(({ f }) => !f.me)
+        .map(({ f, r }) => ({ id: f.pid, lat: f.lat, lon: f.lon, color: f.color.hex, initial: initial(f.name), label: r ? `${f.name} · ${fmtMin(r.seconds)}` : f.name })),
+    };
+  }
+  /** Put yourself somewhere by hand (only used while live location is off). */
+  function setMySpot(lat, lon) {
+    if (!inArea(lat, lon)) { toast('That spot is outside the mapped Islamabad area.'); return; }
+    state.party.update({ lat, lon }, { urgent: true });
+  }
+  const drive = window.JadwalDrive.create({
+    host: $('drive'), loadStyle: Basemap.loadStyle, read: drivePicture,
+    onTap: (lat, lon) => { if (state.party && !$('partyGps').checked) setMySpot(lat, lon); },
+    padding: () => (mobileMQ.matches ? { top: Math.round(window.innerHeight * 0.45), bottom: 190, left: 20, right: 20 }
+      : { top: Math.round(window.innerHeight * 0.4), bottom: 60, left: 400, right: 20 }),
+    onChange: (v) => {
+      document.body.classList.toggle('driving', v.shown);
+      $('driveTools').hidden = $('driveSpeed').hidden = !v.shown;
+      if (!v.shown) return;
+      $('driveRecenter').hidden = v.following;
+      $('driveMode').querySelector('span').textContent = v.flat ? 'Flat' : 'Turning';
+      $('driveMode').setAttribute('aria-label', v.flat ? 'North stays up. Tap to let the map turn with you' : 'The map turns with you. Tap to keep north up');
+      $('driveSpeed').querySelector('b').textContent = drive.speed;
+    },
+  });
+  $('driveRecenter').onclick = drive.recenter;
+  $('driveMode').onclick = () => { drive.toggleFlat(); toast(drive.state().flat ? 'Flat map: north stays up' : 'The map turns with you'); };
   const myIndex = () => state.friends.findIndex((f) => f.me);
   function roadMetres(pid) {
     const i = state.friends.findIndex((f) => f.pid === pid), r = i >= 0 && state.routes[i];
@@ -1102,8 +1142,8 @@
     myRoute: () => (myIndex() >= 0 && state.target >= 0 ? state.routes[myIndex()] : null),
     leaveParty: () => leaveParty({ quiet: true }),
     setNav: (on) => {
-      if (on) { stopNav(); stopRide(); state.nav = { party: true }; peekOnMobile(); }
-      else if (state.nav && state.nav.party) state.nav = null;
+      if (on) { stopNav(); stopRide(); state.nav = { party: true }; peekOnMobile(); drive.start(); }
+      else { if (state.nav && state.nav.party) state.nav = null; drive.stop(); }
       document.body.classList.toggle('navigating', on);
       syncWakeLock();
     },
@@ -1187,6 +1227,9 @@
       const lat = p.coords.latitude, lon = p.coords.longitude;
       if (!inArea(lat, lon)) { $('partyLocInfo').textContent = `You're outside Islamabad: ${tapWord.toLowerCase()} the map to set your spot`; return; }
       $('partyLocInfo').textContent = 'Your pin follows your GPS';
+      const now = Date.now();
+      gpsTrack = window.JadwalDrive.track(gpsTrack, lat, lon, p.coords.speed, now);      // some phones give no speed
+      gpsFix = { lat, lon, heading: p.coords.heading, speed: gpsTrack.speed, at: now };
       if (last && GraphLib.haversine(last[0], last[1], lat, lon) < 40) return;   // ignore jitter
       state.party.update({ lat, lon }, { urgent: !last }); last = [lat, lon];
     }, () => { $('partyLocInfo').textContent = `Location is off: ${tapWord.toLowerCase()} the map to set your spot`; $('partyGps').checked = false; },
@@ -1432,5 +1475,5 @@
   });
   setupOffline();
   boot();
-  window.jadwal = { state, map, recalc, run, findPing }; // handy for debugging in the console
+  window.jadwal = { state, map, recalc, run, findPing, drive }; // handy for debugging in the console
 })();

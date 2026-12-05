@@ -466,6 +466,23 @@ body.starting .suggest, body.starting .nav-bar, body.starting .nav-banner { disp
 @keyframes coin { from { transform: rotateY(0) translateY(0); } 50% { transform: rotateY(900deg) translateY(-22px); } to { transform: rotateY(1800deg) translateY(0); } }
 @keyframes pop-out { 0% { transform: scale(.5); opacity: .3; } 60% { transform: scale(1.18); opacity: 1; } 100% { transform: scale(1.06); } }
 
+/* ---------- driving view ---------- */
+.drive { position: absolute; inset: 0; z-index: 950; background: #1c1d21; }
+body.driving .leaflet-control-container { display: none; }
+.drive-arrow { width: 38px; height: 38px; border-radius: 50%; border: 3px solid #fff; display: grid; place-items: center; box-shadow: 0 3px 14px rgba(0,0,0,.6), 0 0 0 10px rgba(10,132,255,.18); }
+.drive-arrow svg:not(.leaflet-zoom-animated):not(.leaflet-attribution-flag) { width: 22px; height: 22px; fill: #fff; stroke: #000; stroke-width: 1; }
+.drive-friend { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.drive-friend i { width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid #fff; display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 12px; color: #000; box-shadow: 0 3px 10px rgba(0,0,0,.5); }
+.drive-friend span { padding: 2px 7px; border-radius: 8px; background: rgba(18,18,20,.9); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.drive-speed { position: absolute; z-index: 1200; left: 412px; bottom: 104px; width: 62px; height: 62px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(18,18,20,.9); border: 2px solid rgba(255,255,255,.25); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.drive-speed b { font-family: var(--font-display); font-size: 21px; line-height: 1; font-variant-numeric: tabular-nums; }
+.drive-speed small { font-size: 10px; color: var(--label2); }
+.drive-tools { position: absolute; z-index: 1200; right: 12px; bottom: 104px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.drive-btn { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 999px; border: 0.5px solid rgba(255,255,255,.12); background: rgba(18,18,20,.92); font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.drive-btn svg { width: 18px; height: 18px; }
+#driveRecenter { background: var(--blue); }
+
 /* ---------- phones: bottom sheet ---------- */
 @media (max-width: 800px) {
   html, body { overscroll-behavior: none; }
@@ -493,6 +510,10 @@ body.starting .suggest, body.starting .nav-bar, body.starting .nav-banner { disp
   .navigating:not(.voting) .suggest { display: none; }
   .navigating:not(.voting) .cond-info { display: block; }
   .voting .nav-bar { display: none; }                                     /* the places pop-up takes its place */
+  .drive-speed { left: 10px; bottom: calc(206px + env(safe-area-inset-bottom)); }
+  .drive-tools { right: 10px; bottom: calc(206px + env(safe-area-inset-bottom)); }
+  .drive .maplibregl-ctrl-top-right { top: calc(108px + env(safe-area-inset-top)); }
+  .sheet:not([data-sheet="peek"]) ~ .drive-speed, .sheet:not([data-sheet="peek"]) ~ .drive-tools { display: none; }
   .navigating .toast { top: calc(104px + env(safe-area-inset-top)); }
   .leaflet-control-zoom { display: none; }                                  /* pinch to zoom, like Maps */
   .leaflet-bottom.leaflet-right { bottom: calc(118px + env(safe-area-inset-bottom)); }

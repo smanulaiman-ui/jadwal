@@ -21,6 +21,7 @@ trip as short as possible.
 - The meetup stays a surprise until the trip starts
 - Everyone taps ready; once more than half are ready, a countdown starts the trip
 - The spot locks and each phone gets turn-by-turn directions
+- Driving view: the map turns with you (or stays flat, north up), with your speed, a recenter button and friends' arrival times
 - Moving the spot during a trip needs everyone's approval, then places near the new spot are put to a vote
 - The party leader can remove members and end the trip
 
