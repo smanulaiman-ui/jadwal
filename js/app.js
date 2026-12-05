@@ -93,6 +93,7 @@
 
   /** Keep results clear of the floating sheet / pop-up when framing the map. */
   function padOpts() {
+    if (document.body.classList.contains('starting')) return { paddingTopLeft: [30, 60], paddingBottomRight: [30, 170], maxZoom: 15 };
     if (mobileMQ.matches) {
       const sheetH = $('panel').dataset.sheet === 'peek' ? 130 : $('panel').getBoundingClientRect().height;
       const extra = $('suggest').hidden ? 0 : 230;
@@ -118,8 +119,23 @@
       this.map = map; this.log = null; this.drawn = 0; this.from = 0; this.proj = new Map(); this.pad = 0.25;
       this.canvas = L.DomUtil.create('canvas', 'flood-canvas', map.getPane('flood'));
       this.ctx = this.canvas.getContext('2d');
-      map.on('moveend zoomend resize viewreset', () => this.reset());
-      map.on('zoomstart', () => { this.canvas.style.visibility = 'hidden'; });
+      L.DomUtil.addClass(this.canvas, 'leaflet-zoom-animated');      // glide with Leaflet's zoom animation
+      this.canvas.style.transformOrigin = '0 0';
+      map.on('moveend resize viewreset', () => this.reset());
+      // while a zoom or drag is still going on, stretch / refill what is drawn instead of hiding it
+      map.on('zoomanim', (e) => this.stretch(e.center, e.zoom));
+      map.on('zoom', () => this.stretch(map.getCenter(), map.getZoom()));
+      map.on('move', () => this.refill());
+    }
+    stretch(center, zoom) {
+      if (!this.corner) return;
+      L.DomUtil.setTransform(this.canvas, this.map._latLngToNewLayerPoint(this.corner, zoom, center), this.map.getZoomScale(zoom, this.zoom));
+    }
+    /** Dragged past the drawn margin: redraw (at most ~7 times a second). */
+    refill() {
+      if (!this.log || this.map.getZoom() !== this.zoom || performance.now() - this.at < 150) return;
+      const off = this.map.containerPointToLayerPoint([0, 0]).subtract(this.topLeft), size = this.map.getSize();
+      if (off.x < 0 || off.y < 0 || off.x + size.x > this.w || off.y + size.y > this.h) this.reset();
     }
     projection(z) {
       if (this.proj.has(z)) return this.proj.get(z);
@@ -138,13 +154,14 @@
       const w = Math.round(size.x * (1 + 2 * p)), h = Math.round(size.y * (1 + 2 * p));
       const topLeft = this.map.containerPointToLayerPoint([-size.x * p, -size.y * p]).round();
       L.DomUtil.setPosition(this.canvas, topLeft);
+      this.topLeft = topLeft; this.w = w; this.h = h; this.at = performance.now();
+      this.zoom = this.map.getZoom(); this.corner = this.map.layerPointToLatLng(topLeft);
       this.canvas.width = w * dpr; this.canvas.height = h * dpr;
       this.canvas.style.width = w + 'px'; this.canvas.style.height = h + 'px';
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const origin = this.map.getPixelOrigin();
       this.ox = origin.x + topLeft.x; this.oy = origin.y + topLeft.y;
       this.p = this.projection(this.map.getZoom());
-      this.canvas.style.visibility = 'visible';
       if (this.log) this.drawRange(this.from, this.drawn);
     }
     /** solo = one-by-one: only the current friend's flood is on screen (see wipeFrom). */
@@ -517,13 +534,14 @@
     $('condSummary').textContent = v === 'off' ? 'Ignoring traffic'
       : `${act.length ? `${act.length} slow spot${act.length > 1 ? 's' : ''} right now` : 'Main roads look clear'}${isPeak() ? ' · rush hour' : ''}${v === 'all' ? ' (worst case)' : ''}`;
     drawConditions();
+    if (condShown && condShown.startsWith('a:') && !act.some((h) => 'a:' + h.id === condShown)) hideCondition();
     const ul = $('condList'); ul.innerHTML = '';
     // checkpoints first, so a long rush-hour list never cuts them off
     [...act].sort((a, b) => (b.type === 'security') - (a.type === 'security')).slice(0, 6).forEach((h) => {
       const li = document.createElement('li'); li.className = 'cond';
       li.innerHTML = `<span class="cond-badge ${h.type}">${svg(h.type === 'security' ? 'police' : 'traffic')}</span><span class="grow">${escapeHtml(h.name)}<small>${escapeHtml(h.why)}</small></span>
         <span class="tag ${h.type}">${h.type === 'security' ? 'Checkpoints' : `${h.factor}× slower`}</span>`;
-      li.onclick = () => { map.setView([h.lat, h.lon], 15); peekOnMobile(); };
+      li.onclick = () => { map.setView([h.lat, h.lon], 15, { animate: false }); showHotspot(h); };
       ul.appendChild(li);
     });
   }
@@ -538,12 +556,13 @@
       const color = h.type === 'security' ? '#5E5CE6' : '#FF9F0A';
       const lines = h.segs.map((s) => [[g.lat[g.segU[s]], g.lon[g.segU[s]]], [g.lat[g.segV[s]], g.lon[g.segV[s]]]]);
       L.polyline(lines, { pane: 'hazards', color, weight: 6, opacity: 0.4, lineCap: 'round', interactive: false }).addTo(state.condLayer);
-      const effect = h.type === 'security' ? 'Police checkpoints: expect stops' : `Usually ${h.factor}× slower now`;
-      L.marker([h.lat, h.lon], { pane: 'hazards', zIndexOffset: 300,
+      tapLine(lines, () => showHotspot(h)).addTo(state.condLayer);
+      const pin = L.marker([h.lat, h.lon], { pane: 'hazards', zIndexOffset: 300,
         icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
           html: `<div class="cond-pin ${h.type}"><span class="ring"></span>${svg(h.type === 'security' ? 'police' : 'traffic')}</div>` }) })
-        .bindTooltip(`<b>${escapeHtml(h.name)}</b><br>${escapeHtml(h.why)}<br><small>${effect}</small>`, { direction: 'top', offset: [0, -14] })
+        .on('click', () => { if (!state.tool) showHotspot(h); })
         .addTo(state.condLayer);
+      if (!touchUI) pin.bindTooltip(escapeHtml(h.name), { direction: 'top', offset: [0, -14] });
     }
   }
   $('traffic').onchange = () => {
@@ -573,24 +592,27 @@
     const style = HAZARD_STYLE[state.tool];
     const segs = g.streetSegments(hit.seg, style.reach).filter((s) => !state.segHazard.has(s));
     const id = state.hazardSeq++;
-    const layer = L.layerGroup();
+    const layer = L.layerGroup(), reported = [];
     for (const s of segs) {
       L.polyline([[g.lat[g.segU[s]], g.lon[g.segU[s]]], [g.lat[g.segV[s]], g.lon[g.segV[s]]]],
         { pane: 'hazards', color: style.color, weight: 7, opacity: 0.85, dashArray: state.tool === 'block' ? '2 9' : null, lineCap: 'round' }).addTo(layer);
       state.segHazard.set(s, id);
+      reported.push([[g.lat[g.segU[s]], g.lon[g.segU[s]]], [g.lat[g.segV[s]], g.lon[g.segV[s]]]]);
     }
+    tapLine(reported, () => showReport(id)).addTo(layer);
     const name = g.names[g.segName[hit.seg]];
     L.marker([lat, lon], { icon: L.divIcon({ className: '', html: `<div class="hazard-icon" style="background:${style.color}">${svg(style.icon)}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] }) })
       .bindTooltip(`${style.label}${name ? ' · ' + escapeHtml(name) : ''}`)
-      .on('click', () => { if (state.tool === 'clear') removeHazard(id); })
+      .on('click', () => { if (state.tool === 'clear') removeHazard(id); else if (!state.tool) showReport(id); })
       .addTo(layer);
     layer.addTo(map);
-    state.hazards.set(id, { type: state.tool, segs, layer });
+    state.hazards.set(id, { type: state.tool, segs, layer, name, at: [lat, lon] });
     hazardsChanged();
     toast(`${style.label}${name ? ' on ' + name : ''}. Routes updated.`);
   }
   function removeHazard(id) {
     const h = state.hazards.get(id); if (!h) return;
+    if (condShown === 'r:' + id) hideCondition();
     map.removeLayer(h.layer);
     for (const s of h.segs) state.segHazard.delete(s);
     state.hazards.delete(id); hazardsChanged();
@@ -675,31 +697,27 @@
     if (state.target < 0) return;
     const box = $('suggest');
     if (box.hidden) { box.classList.add('fresh'); setTimeout(() => box.classList.remove('fresh'), 900); }   // cards animate in once
-    settleSuggest(); box.hidden = false; renderVenues();
+    placesPopup.settle(); box.hidden = false; renderVenues();
     if (mobileMQ.matches) setSheet('peek');
   }
-  let leaving = null;
-  function settleSuggest() {
-    if (leaving) { leaving.onfinish = null; leaving.cancel(); leaving = null; }
-    $('suggest').style.transform = '';
-  }
-  function hideSuggest() { $('suggest').hidden = true; settleSuggest(); if (!state.venue) state.venueLayer.clearLayers(); }
-  /** The person closing the pop-up (X, swipe down, tap on the map, Esc): slide it away. */
-  function dismissSuggest() {
-    const box = $('suggest');
-    if (box.hidden || leaving) return;
-    if (reducedMotion.matches || !box.animate) { hideSuggest(); return; }
-    leaving = box.animate([{ transform: box.style.transform || 'none', opacity: 1 }, { transform: 'translateY(70%)', opacity: 0 }],
-      { duration: 220, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
-    leaving.onfinish = hideSuggest;
-  }
-  /** Is the pop-up on screen and safe to close by accident? (not during a mid-trip vote) */
-  const suggestOpen = () => !$('suggest').hidden && !!$('suggest').offsetParent && !document.body.classList.contains('voting');
-  (function suggestSwipe() {
-    const box = $('suggest'), head = box.querySelector('.suggest-head');
-    let d = null;
+  function hideSuggest() { $('suggest').hidden = true; placesPopup.settle(); if (!state.venue) state.venueLayer.clearLayers(); }
+  /** Behaviour shared by the bottom pop-ups: slide away, swipe down to close. */
+  function popup(box, { canClose, hide }) {
+    let leaving = null, d = null;
+    const head = box.querySelector('.suggest-head');
+    function settle() {
+      if (leaving) { leaving.onfinish = null; leaving.cancel(); leaving = null; }
+      box.style.transform = '';
+    }
+    function dismiss() {
+      if (box.hidden || leaving) return;
+      if (reducedMotion.matches || !box.animate) { hide(); return; }
+      leaving = box.animate([{ transform: box.style.transform || 'none', opacity: 1 }, { transform: 'translateY(70%)', opacity: 0 }],
+        { duration: 220, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' });
+      leaving.onfinish = hide;
+    }
     head.addEventListener('pointerdown', (e) => {
-      if (!e.isPrimary || e.button || e.target.closest('button') || !suggestOpen()) return;
+      if (!e.isPrimary || e.button || e.target.closest('button') || !canClose()) return;
       d = { id: e.pointerId, y: e.clientY, t: e.timeStamp };
       head.setPointerCapture(e.pointerId); box.classList.add('dragging');
     });
@@ -710,11 +728,78 @@
       if (!d || e.pointerId !== d.id) return;
       const dy = e.clientY - d.y, flick = dy > 20 && dy / Math.max(16, e.timeStamp - d.t) > 0.5;
       d = null; box.classList.remove('dragging');
-      if (e.type === 'pointerup' && (dy > 70 || flick)) dismissSuggest(); else box.style.transform = '';
+      if (e.type === 'pointerup' && (dy > 70 || flick)) dismiss(); else box.style.transform = '';
     };
     head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
-  })();
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && suggestOpen()) dismissSuggest(); });
+    return { dismiss, settle };
+  }
+  /** Is the pop-up on screen and safe to close by accident? (not during a mid-trip vote) */
+  const suggestOpen = () => !$('suggest').hidden && !!$('suggest').offsetParent && !document.body.classList.contains('voting');
+  const placesPopup = popup($('suggest'), { canClose: suggestOpen, hide: () => hideSuggest() });
+
+  /* ---------------- road condition details ---------------- */
+  const condOpen = () => !$('condInfo').hidden;
+  const condPopup = popup($('condInfo'), { canClose: condOpen, hide: () => hideCondition() });
+  let condShown = null;        // 'a:<hotspot id>' or 'r:<report number>'
+  function hideCondition() { $('condInfo').hidden = true; condShown = null; condPopup.settle(); }
+  const clock = (h) => { const m = Math.round((h % 1) * 60), H = Math.floor(h) % 24; return `${H % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''} ${H < 12 ? 'am' : 'pm'}`; };
+  const dayText = (days) => (days.length === 7 ? 'Every day' : days.join() === '1,2,3,4,5' ? 'Mon to Fri'
+    : days.map((d) => ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'][d]).join(', '));
+  const hoursText = (hours) => hours.map(([a, b]) => (a === 0 && b === 24 ? 'all day' : `${clock(a)} to ${clock(b)}`)).join(', ');
+  function openCondition({ key, type, icon, color, name, kind, facts, note, removable, at }) {
+    condShown = key;
+    const badge = $('condBadge');
+    badge.style.background = color; badge.innerHTML = svg(icon);
+    $('condName').textContent = name; $('condKind').textContent = kind;
+    $('condFacts').innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('');
+    $('condNote').textContent = note;
+    $('condRemove').hidden = !removable;
+    condPopup.settle(); $('condInfo').hidden = false;
+    peekOnMobile();
+    // keep the tapped spot above the card
+    const h = $('condInfo').offsetHeight;
+    map.panInside(at, mobileMQ.matches ? { paddingTopLeft: [30, 70], paddingBottomRight: [30, h + 150] }
+      : { paddingTopLeft: [430, 60], paddingBottomRight: [60, h + 50] });
+  }
+  function showHotspot(h) {
+    const security = h.type === 'security';
+    openCondition({
+      key: 'a:' + h.id, icon: security ? 'police' : 'traffic', color: security ? 'var(--indigo)' : 'var(--orange)',
+      name: h.name, kind: security ? 'Police checkpoint area' : 'Known slow spot', at: [h.lat, h.lon],
+      facts: [
+        ['Delay', security ? `${h.factor}× slower, with short stops` : `${h.factor}× slower than usual`],
+        ['When', `${dayText(h.days)}, ${hoursText(h.hours)}`],
+        ['Why', h.why],
+        ['Affects', security ? 'Cars, bikes and buses, not walkers' : 'Cars and buses, bikes about half, not walkers'],
+      ],
+      note: `${$('traffic').value === 'all' ? 'Worst case is on. ' : ''}A typical pattern, not live traffic.`,
+    });
+  }
+  function showReport(id) {
+    const r = state.hazards.get(id); if (!r) return;
+    const style = HAZARD_STYLE[r.type];
+    const text = {
+      block: ['Road closed', 'Routes avoid it completely', 'Everyone, walkers too'],
+      checkpoint: ['Police stop', 'About 7 minutes', 'Cars, bikes and buses, not walkers'],
+      jam: ['Traffic jam', '3× slower or worse', 'Cars and buses, bikes less, not walkers'],
+    }[r.type];
+    openCondition({
+      key: 'r:' + id, icon: style.icon, color: style.color, name: r.name || text[0], kind: `${text[0]} · reported by you`, at: r.at,
+      facts: [['Delay', text[1]], ['Affects', text[2]], ['When', 'Until you remove it'], ['Seen by', 'Only this phone']],
+      note: '', removable: true,
+    });
+  }
+  $('condClose').onclick = condPopup.dismiss;
+  $('condRemove').onclick = () => { const id = +String(condShown).slice(2); hideCondition(); removeHazard(id); toast('Report removed. Routes updated.'); };
+  /** An invisible, finger-sized line over a tinted road, so it can be tapped. */
+  function tapLine(lines, open) {
+    return L.polyline(lines, { pane: 'hazards', weight: 16, opacity: 0, lineCap: 'round', bubblingMouseEvents: true })
+      .on('click', (e) => { if (state.tool) return; L.DomEvent.stop(e); open(); });     // while reporting, taps pass through
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (condOpen()) condPopup.dismiss(); else if (suggestOpen()) placesPopup.dismiss();
+  });
   function chooseVenue(v) {
     state.venue = { name: v.name, node: state.g.nearestNode(v.lat, v.lon) };
     $('backToFair').hidden = false;
@@ -748,7 +833,7 @@
   }
   $('backToFair').onclick = () => { state.venue = null; $('backToFair').hidden = true; recalc({ full: true }); renderVenues(); doneStatus(); };
   $('radius').oninput = renderVenues;
-  $('suggestClose').onclick = dismissSuggest;
+  $('suggestClose').onclick = placesPopup.dismiss;
   $('showPlaces').onclick = showSuggest;
 
   /* ---------------- group ride (simulation) + real GPS navigation ---------------- */
@@ -917,6 +1002,7 @@
     return { lat: pick ? pick.lat : lat, lon: pick ? pick.lon : lon, name: pick ? pick.name : placeName(lat, lon), eta: Math.round(res.longest) };
   }
   function setSpot(spot) {
+    if (!spot) endStartShow();
     stopAnim(); stopRide(); hideSuggest(); state.venue = null; $('backToFair').hidden = true; state.venueLayer.clearLayers();
     state.tripSpot = spot ? { node: state.g.nearestNode(spot.lat, spot.lon), name: spot.name } : null;
     $('race').disabled = !!spot || state.friends.length < 2;
@@ -937,13 +1023,45 @@
       }, 1200);
     }, 300);
   }
+  /* ---------------- trip start: loading screen, then the search, then your own ride ---------------- */
+  const SHOW_MS = 2600, SHOW_MAX_MS = 45000;      // a very slow animation speed must not lock the screen
+  let showTimers = [];
+  function endStartShow() {
+    showTimers.forEach(clearTimeout); showTimers = [];
+    $('startShow').hidden = true; $('startShow').classList.remove('watching');
+    document.body.classList.remove('starting');
+  }
+  function startShow(spotName, done) {
+    endStartShow();
+    if (document.visibilityState !== 'visible') return done();     // phone in a pocket: go straight on
+    hideSuggest(); hideCondition(); peekOnMobile();
+    if ($('partyDialog').open) $('partyDialog').close('cancel');
+    document.activeElement.blur();
+    $('startTitle').textContent = 'Trip starting';
+    $('startText').textContent = `Meeting near ${spotName}`;
+    $('startShow').hidden = false; document.body.classList.add('starting');
+    fitResult();
+    showTimers = [
+      setTimeout(() => {
+        $('startShow').classList.add('watching');
+        $('startTitle').textContent = 'Finding the way';
+        $('startText').textContent = 'Searching the roads for everyone';
+        playRace(() => { endStartShow(); done(); });
+      }, SHOW_MS),
+      setTimeout(() => stopAnim(), SHOW_MAX_MS),
+    ];
+  }
   const myIndex = () => state.friends.findIndex((f) => f.me);
   function roadMetres(pid) {
     const i = state.friends.findIndex((f) => f.pid === pid), r = i >= 0 && state.routes[i];
     return r ? r.metres : Infinity;
   }
   const tripUI = window.JadwalTripUI.create({
-    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, onVotes, hasPlaces, openPlaces: showSuggest,
+    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, startShow, onVotes, hasPlaces, openPlaces: showSuggest,
+    onReady: () => {
+      if (state.target < 0 || state.anim) return;      // no meetup yet (waiting for friends)
+      state.partyFirstFit = false; showSuggest(); fitResult();
+    },
     byHand: () => !$('partyGps').checked,
     haversine: GraphLib.haversine, directions: (r) => A.directions(state.g, r),
     colour: (i) => COLORS[i % COLORS.length].hex,
@@ -997,6 +1115,7 @@
     if (state.party) leaveParty({ quiet: true });
     stopAnim(); stopRide(); stopNav(); clearResult();
     for (const f of [...state.friends]) removeFriend(f, { silent: true });
+    $('race').hidden = true;                 // in a party, "I'm ready" is the one button
     state.partyFirstFit = true; state.venue = null; state.tally = null; state.voteWinner = '';
     state.party = new PartyLib.Party({
       code, me: { name, mode }, leader,
@@ -1093,11 +1212,11 @@
   }
   function leaveParty({ quiet = false } = {}) {
     if (!state.party) return;
-    stopAnim(); tripUI.detach(); state.tripSpot = null;
+    endStartShow(); stopAnim(); tripUI.detach(); state.tripSpot = null;
     clearTimeout(partyRecalcTimer); partyRecalcTimer = 0;
     state.party.leave(); state.party = null; stopPartyGps(); document.body.classList.remove('voting'); state.venue = null; state.tally = null; state.voteWinner = '';
     for (const f of [...state.friends]) removeFriend(f, { silent: true });
-    $('partyIdle').hidden = false; $('partyLive').hidden = true;
+    $('partyIdle').hidden = false; $('partyLive').hidden = true; $('race').hidden = false;
     clearResult(); renderFriends(); afterFriendsChanged();
     history.replaceState(null, '', location.pathname);
     if (!quiet) { setStatus('You left the party.'); toast('Left the party'); }
@@ -1169,7 +1288,8 @@
   map.on('click', (e) => {
     if (!state.g) return;
     if (state.tool) { onHazardClick(e.latlng.lat, e.latlng.lng); return; }
-    if (suggestOpen()) { dismissSuggest(); return; }      // first tap on the map just closes the pop-up
+    if (condOpen()) { condPopup.dismiss(); return; }      // first tap on the map just closes a pop-up
+    if (suggestOpen()) { placesPopup.dismiss(); return; }
     if (state.party) {          // in a party you can only set your own spot
       const me = state.friends.find((f) => f.me);
       if (!inArea(e.latlng.lat, e.latlng.lng)) { toast('That spot is outside the mapped Islamabad area.'); return; }

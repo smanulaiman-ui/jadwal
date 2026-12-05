@@ -237,6 +237,17 @@
       </div>
     </div>
 
+    <!-- Road condition details: opens when a condition is tapped -->
+    <div id="condInfo" class="suggest cond-info" hidden>
+      <div class="suggest-head">
+        <span id="condBadge" class="cond-badge"></span>
+        <div class="grow"><b id="condName">—</b><small id="condKind"></small></div>
+        <button id="condClose" class="circle-btn" aria-label="Close"><svg><use href="#i-xmark"/></svg></button>
+      </div>
+      <dl id="condFacts" class="facts"></dl>
+      <div class="suggest-foot"><span id="condNote"></span><button id="condRemove" class="text-btn destructive" hidden>Remove report</button></div>
+    </div>
+
     <!-- Party trip: turn banner, arrival bar and questions -->
     <div id="navBanner" class="nav-banner" hidden aria-live="polite">
       <span id="navArrow" class="nav-arrow"></span>
@@ -273,6 +284,20 @@
         </div>
       </form>
     </dialog>
+
+    <!-- Trip start: every phone drops its controls and watches this before navigating -->
+    <div id="startShow" class="start-show" hidden role="status">
+      <div class="splash" aria-hidden="true">
+        <i class="splash-ring"></i><i class="splash-ring"></i><i class="splash-ring"></i>
+        <i class="splash-dot"></i><i class="splash-dot"></i><i class="splash-dot"></i>
+        <svg class="splash-pin" viewBox="18 11 28 36"><path d="M32 11.5c-7.5 0-13.5 5.8-13.5 13.1 0 9.4 13.5 21.4 13.5 21.4s13.5-12 13.5-21.4c0-7.3-6-13.1-13.5-13.1z" fill="#fff"/><circle cx="32" cy="24.6" r="5" fill="#4369FA"/></svg>
+      </div>
+      <div class="start-card">
+        <b id="startTitle">Trip starting</b>
+        <p id="startText"></p>
+        <span class="start-bar"><i></i></span>
+      </div>
+    </div>
 
     <div id="toast" class="toast" hidden></div>
     <div id="loading" class="loading">

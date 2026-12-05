@@ -26,6 +26,7 @@ trip as short as possible.
 
 **Roads and navigation**
 - Automatic road conditions: rush hour and known Islamabad/Rawalpindi hotspots
+- Tap a slow spot, checkpoint or report on the map to see the delay, hours and who it affects
 - Report closures, jams and checkpoints
 - Simulated group ride and GPS navigation with rerouting
 

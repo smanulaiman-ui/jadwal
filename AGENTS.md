@@ -8,7 +8,7 @@ Deferred work, known gaps and ideas live in **`UNFORGET.md`** (one ledger: check
 A static web app (no backend of our own, no build step, no API keys) that finds the **fairest** meetup point
 for 2–5 friends on Islamabad's real road network, taking into account **how each friend travels** (car / motorbike / bus / on foot).
 Friends can drop pins on one device, or join a **party** from their own phones and share live locations.
-It **visualises** two graph-search strategies as a race (the single "Find Meetup Ping" button):
+It **visualises** two graph-search strategies as a race (the "Find Meetup Ping" button; in a party it is hidden and "I'm ready" also shows the meetup):
 
 - **One-by-one** (`sequential` in `js/algorithms.js`): full-city Dijkstra from each friend, then
   pick the node minimising the *longest* trip.
@@ -74,7 +74,8 @@ University group project.
     Members silent for 3 h expire, except during a trip. Keep the local (pins-on-one-device) mode working without the party.
 14. **Trip rules** (decided by the user; change only on request): the spot is locked once navigation starts. It moves only
     with approval from all members (silent ones included). After the leader removes someone, everyone is asked to carry on or
-    relocate. After any relocation every phone replays the search race, then members vote on places near the new ping
+    relocate. At trip start every phone drops its controls for a
+    loading screen, watches the search race, then flies to its own position (`startShow` in app.js). After any relocation every phone replays the search race, then members vote on places near the new ping
     (90 s or until all online members voted) while they keep driving. All shared actions require `party.connected()` so a
     cut-off phone never acts for the others.
     Before a trip, members vote on a nearby place (`pick`); most votes wins, a tie is a coin flip every phone computes

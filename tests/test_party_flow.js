@@ -78,7 +78,8 @@ function phone(name, { code, leader, lat, lon }) {
     },
     setSpot: (s) => (p.spot = s), setNav: (on) => (p.nav = on), directions: () => [],
     myRoute: () => (state.party ? { metres: roadMetres(state.party.me.id), seconds: 600 } : null),
-    playRace: (done) => { p.races = (p.races || 0) + 1; done(); }, openPlaces: () => { p.opened = (p.opened || 0) + 1; },
+    playRace: (done) => { p.races = (p.races || 0) + 1; done(); }, openPlaces: () => { p.opened = (p.opened || 0) + 1; }, onReady: () => { p.showed = (p.showed || 0) + 1; },
+    startShow: (name, done) => { p.navEarly = p.nav; p.shows = (p.shows || 0) + 1; p.races = (p.races || 0) + 1; done(); },
     hasPlaces: () => !p.noPlaces,
     leaveParty: () => { p.removedFromParty = true; ui.detach(); state.party.leave(); state.party = null; },
   });
@@ -120,10 +121,13 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   ok(C.$('tripMain').textContent === 'Waiting for the rest' && /^2:2\d$/.test(C.$('tripClock').textContent), `majority starts the 2:30 countdown (${C.$('tripClock').textContent})`);
   B.ready(); await advance(2000);
   ok(C.$('tripMain').textContent === '1 of 3 ready', 'undo cancels the countdown');
+  ok(A.showed === 1 && B.showed === 1 && !C.showed, 'readying up shows the meetup; undo does not');
   B.ready(); await advance(140000);
   ok(A.trip.status === 'lobby', 'nothing starts before 2:30');
   await advance(15000);
   ok([A, B, C].every((p) => p.trip.status === 'going') && same(A, B, C), 'after 2:30 every phone has the same locked spot');
+  ok([A, B, C].every((p) => p.shows === 1), 'every phone gets the start screen once, ready or not');
+  ok(![A, B, C].some((p) => p.navEarly), 'nobody navigates before the start screen');
   ok(A.nav && B.nav && !C.nav, 'ready members navigate; the late one does not yet');
   C.ready(); await advance(2000);
   ok(C.nav, 'the late member joins navigation');

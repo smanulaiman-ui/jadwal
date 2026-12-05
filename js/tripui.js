@@ -25,10 +25,14 @@
     function toggleReady() {
       const ready = iAmReady() ? 0 : Date.now();
       if (ready && P().me.lat == null) { ctx.toast('Set your location first: turn on live location or tap the map.'); return; }
+      // read before updating: the last "ready" starts the trip inside update(), and that start plays its own intro
+      const joining = P().trip.status === 'going';
       P().update({ ready }, { urgent: true });
-      if (ready && P().trip.status === 'going') startNav();
+      if (ready && joining) startNav();
       if (!ready) stopNav();
       sync();
+      // the one party button: readying up before a trip also shows the meetup
+      if (ready && P().trip.status !== 'going' && ctx.onReady) ctx.onReady();
     }
     /** Lock a meetup spot (at the start, or when it moves). */
     function lockSpot({ start = false } = {}) {          // a relocation (not the start) also opens a place vote
@@ -96,7 +100,9 @@
             if (iAmReady()) startNav(); else ctx.toast('Navigation started. Tap "I\'m ready" to join.', 6000);
           };
           // a trip that has only just started opens with the search animation; a phone joining later skips it
-          if (ctx.playRace && now - trip.startedAt < INTRO_MS) ctx.playRace(go); else go();
+          if (now - trip.startedAt >= INTRO_MS) go();
+          else if (ctx.startShow) ctx.startShow(trip.spot.name, go);
+          else if (ctx.playRace) ctx.playRace(go); else go();
         } else if (key) {
           ctx.toast(`New meetup spot: ${trip.spot.name}`, 6000);
           if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
@@ -300,7 +306,9 @@
     function follow(force) {
       const me = myRec();
       if (!u.nav || !me || me.lat == null || (!u.follow && !force)) return;
-      map.setView([me.lat, me.lon], Math.max(16, map.getZoom()), { animate: true, duration: 0.8 });
+      const at = [me.lat, me.lon], zoom = Math.max(16, map.getZoom());
+      if (force && map.flyTo) map.flyTo(at, zoom, { duration: 1.6 });      // starting or recentring: fly there
+      else map.setView(at, zoom, { animate: true, duration: 0.8 });
     }
     function renderBanner() {
       if (!u.nav) return;
