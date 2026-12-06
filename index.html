@@ -86,12 +86,12 @@
         <div class="list" id="partyIdle">
           <button class="row action" id="partyStart">
             <span class="ic tint-blue"><svg><use href="#i-party"/></svg></span>
-            <span class="grow"><b>Start a Party</b><small>Friends join from their own phones</small></span>
+            <span class="grow"><b>Start a party</b><small>Friends join from their own phones</small></span>
             <svg class="chev"><use href="#i-right"/></svg>
           </button>
           <button class="row action" id="partyJoinBtn">
             <span class="ic tint-indigo"><svg><use href="#i-link"/></svg></span>
-            <span class="grow"><b>Join with a Code</b></span>
+            <span class="grow"><b>Join with a code</b></span>
             <svg class="chev"><use href="#i-right"/></svg>
           </button>
         </div>
@@ -105,13 +105,13 @@
             <span class="grow"><b>Share my live location</b><small id="partyLocInfo">Your pin follows your GPS</small></span>
             <input type="checkbox" class="switch" id="partyGps" checked>
           </label>
-          <button class="row action destructive" id="partyLeave"><span class="grow"><b>Leave Party</b></span></button>
+          <button class="row action destructive" id="partyLeave"><span class="grow"><b>Leave party</b></span></button>
         </div>
       </section>
 
       <!-- Party trip: ready-up, countdown, offline / rejoin status -->
       <section class="group" id="tripCard" hidden>
-        <h2 class="group-title"><span id="tripTitle">Ready Up</span><button id="endTrip" class="text-btn destructive" hidden>End Trip</button></h2>
+        <h2 class="group-title"><span id="tripTitle">Ready up</span><button id="endTrip" class="text-btn destructive" hidden>End trip</button></h2>
         <div class="list">
           <div class="row trip-head">
             <span class="grow"><b id="tripMain">—</b><small id="tripSub"></small></span>
@@ -132,21 +132,20 @@
         <p class="footnote" id="friendHint">Tap the map to add 2–5 friends.</p>
       </section>
 
-      <button id="race" class="btn-primary" disabled><svg><use href="#i-ping"/></svg><span>Find Meetup Ping</span></button>
+      <button id="race" class="btn-primary" disabled><svg><use href="#i-ping"/></svg><span>Find meetup ping</span></button>
 
       <!-- Result -->
       <section class="group" id="resultCard" hidden>
         <h2 class="group-title">Meetup</h2>
         <div class="list">
           <div class="row result-head">
-            <span class="ic tint-blue"><svg><use href="#i-ping"/></svg></span>
             <span class="grow"><b id="meetName">—</b><small id="meetSub">Fairest spot for everyone</small></span>
-            <span class="big" id="statLongest">—</span>
+            <span class="total"><span class="big" id="statLongest">—</span><small>longest trip</small></span>
           </div>
           <ul id="trips" class="trips"></ul>
           <button class="row action" id="showPlaces">
             <span class="ic tint-orange"><svg><use href="#i-cup"/></svg></span>
-            <span class="grow"><b>Places to Meet Nearby</b></span>
+            <span class="grow"><b>Places to meet nearby</b></span>
             <svg class="chev"><use href="#i-right"/></svg>
           </button>
         </div>
@@ -163,7 +162,7 @@
 
       <!-- Road conditions -->
       <section class="group">
-        <h2 class="group-title">Road Conditions</h2>
+        <h2 class="group-title">Road conditions</h2>
         <div class="list">
           <label class="row">
             <span class="ic tint-orange"><svg><use href="#i-traffic"/></svg></span>
@@ -177,7 +176,7 @@
           <ul id="condList" class="cond-list"></ul>
           <details class="details">
             <summary class="row action"><span class="ic tint-red"><svg><use href="#i-warn"/></svg></span>
-              <span class="grow"><b>Report a Problem</b><small>Only if you see something the app doesn't know</small></span><svg class="chev rot"><use href="#i-chevron"/></svg></summary>
+              <span class="grow"><b>Report a problem</b><small>Only if you see something the app doesn't know</small></span><svg class="chev rot"><use href="#i-chevron"/></svg></summary>
             <div class="tools">
               <button class="tool" data-tool="block"><svg><use href="#i-xmark"/></svg>Road closed</button>
               <button class="tool" data-tool="checkpoint"><svg><use href="#i-police"/></svg>Police stop</button>
@@ -191,13 +190,13 @@
 
       <!-- On the way -->
       <section class="group">
-        <h2 class="group-title">On the Way</h2>
+        <h2 class="group-title">On the way</h2>
         <div class="list">
           <button class="row action" id="simulate" disabled>
-            <span class="ic tint-green"><svg><use href="#i-steer"/></svg></span><span class="grow"><b>Simulate Group Ride</b></span>
+            <span class="ic tint-green"><svg><use href="#i-steer"/></svg></span><span class="grow"><b>Simulate group ride</b></span>
           </button>
           <button class="row action" id="navigate" disabled>
-            <span class="ic tint-blue"><svg><use href="#i-nav"/></svg></span><span class="grow"><b>Navigate Me</b></span>
+            <span class="ic tint-blue"><svg><use href="#i-nav"/></svg></span><span class="grow"><b>Navigate me</b></span>
           </button>
           <label class="row" id="meWrap" hidden><span class="grow"><b>I am</b></span><select id="me" class="popup"></select></label>
         </div>
@@ -216,8 +215,8 @@
 
       <footer class="foot">
         <div class="foot-actions">
-          <button id="install" class="pill-btn" hidden><svg><use href="#i-download"/></svg>Install App</button>
-          <button id="share" class="pill-btn"><svg><use href="#i-share"/></svg>Share Pins</button>
+          <button id="install" class="pill-btn" hidden><svg><use href="#i-download"/></svg>Install app</button>
+          <button id="share" class="pill-btn"><svg><use href="#i-share"/></svg>Share pins</button>
           <span id="offline" class="pill">Offline: checking…</span>
         </div>
         <p>Map data © OpenStreetMap contributors</p>
@@ -227,7 +226,7 @@
     <!-- Nearby places: pops up after a meetup point is found -->
     <div id="suggest" class="suggest" hidden>
       <div class="suggest-head">
-        <div class="grow"><b>Places to Meet</b><small id="venueHint">Near the fair point</small></div>
+        <div class="grow"><b>Places to meet</b><small id="venueHint">Near the fair point</small></div>
         <button id="suggestClose" class="circle-btn" aria-label="Close"><svg><use href="#i-xmark"/></svg></button>
       </div>
       <ul id="venues" class="cards"></ul>
@@ -273,7 +272,7 @@
     <!-- Party: start / join -->
     <dialog id="partyDialog" class="dialog">
       <form method="dialog" id="partyForm">
-        <h3 id="partyDialogTitle">Start a Party</h3>
+        <h3 id="partyDialogTitle">Start a party</h3>
         <p class="footnote">Everyone with the link shares their live location for this meetup. Locations pass through the free ntfy.sh and HiveMQ relays and expire after 12 hours.</p>
         <div class="list">
           <label class="row field" id="codeRow" hidden><span>Code</span><input id="partyCodeInput" maxlength="4" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="4 letters"></label>
@@ -304,6 +303,7 @@
         <b id="startTitle">Trip starting</b>
         <p id="startText"></p>
         <span class="start-bar"><i></i></span>
+        <button id="startCancel" class="start-cancel" hidden>Cancel request</button>
       </div>
     </div>
 

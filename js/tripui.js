@@ -12,7 +12,7 @@
     let u = null, timer = 0;
     const fresh = () => ({ openRound: 0, awaitVote: false, attachedAt: Date.now(), spotKey: '', status: 'lobby', leader: null, dueAt: 0, approved: null,
       leadAt: 0, drift: null, lastPos: null, driftAsk: false, confirmRemove: null, closeAt: 0, asked: null, voteKey: undefined, votesSeen: new Set(), nav: false,
-      follow: true, arrived: false, joinedNav: false, cardKey: '', promptKey: '' });
+      follow: true, arrived: false, joinedNav: false, cardKey: '', promptKey: '', moving: false, want: null, revealing: false });
 
     const P = () => state.party;
     const myRec = () => P().members.get(P().me.id);
@@ -107,7 +107,7 @@
       const key = trip.status === 'going' && trip.spot ? `${trip.at}:${trip.spot.lat}:${trip.spot.lon}` : '';
       if (key !== u.spotKey) {
         const was = u.spotKey; u.spotKey = key;
-        u.driftAsk = false; u.approved = null; u.arrived = false;
+        u.driftAsk = false; u.approved = null; u.arrived = false; u.revealing = false;
         if (!key || !was) u.awaitVote = false;
         if (party.me.move && party.me.move.at <= trip.at) party.update({ move: null }, { urgent: true });
         ctx.setSpot(key ? trip.spot : null);
@@ -129,6 +129,7 @@
           else if (ctx.startShow) ctx.startShow(trip.spot.name, go);
           else if (ctx.playRace) ctx.playRace(go); else go();
         } else if (key) {
+          if (u.moving) { u.moving = false; if (ctx.endMoving) ctx.endMoving(); }       // the new spot is here: the search replays next
           if (!(chosen && ctx.revealWinner)) ctx.toast(`New meetup spot: ${trip.spot.name}`, 6000);
           if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
           // a relocation: replay the search from where everyone is now, then offer places to vote on
@@ -148,8 +149,10 @@
         const first = u.awaitVote; u.awaitVote = false;       // the first vote: this phone has not started riding yet
         if (chosen && ctx.revealWinner) {
           const shown = u, started = trip.startedAt;
+          u.revealing = true;                                     // the navigation cards wait until the result is acknowledged
           ctx.revealWinner({ places: result.places, winner: chosen.key, tied: result.tied,
             button: first ? "I'm ready" : 'OK', autoMs: first ? 20000 : 6000 }, () => {
+            if (u === shown) { u.revealing = false; renderBanner(); }
             if (!first || u !== shown || !P() || P().trip.status !== 'going' || P().trip.startedAt !== started) return;
             if (!iAmReady()) P().update({ ready: Date.now() }, { urgent: true });
             startNav(); sync();
@@ -178,6 +181,7 @@
         else { u.leadAt = u.leadAt || now; if (now - u.leadAt >= 4000) { u.leadAt = 0; party.setTrip({ leader: me }); return; } }
       }
 
+      u.want = null;                       // set below while a relocation is being asked or carried out
       const all = T.requests(members, left, trip, now), req = all.find((r) => !r.rejected) || null;
       if (u.asked && all.some((r) => r.id === u.asked && r.rejected)) ctx.toast('Carrying on to the same spot', 5000);
       u.asked = req && req.why !== 'move' ? req.id : null;
@@ -188,6 +192,7 @@
       if (req && req.approved && online) {
         const sig = members.map((m) => `${m.id}:${m.lat}:${m.lon}`).join('|');
         if (!u.approved || u.approved.id !== req.id) u.approved = { id: req.id, since: now, sig };
+        u.want = { title: 'Moving the meetup', text: 'Everyone agreed. Finding the new spot' };
         const a = u.approved, asker = req.by && members.find((m) => m.id === req.by);
         // "recalculate on the next location update"; the requester does it, others step in if they cannot
         const fresh = sig !== a.sig || now - a.since >= MOVE_WAIT_MS;
@@ -211,6 +216,8 @@
       shareVotes(members, trip);
       renderCard(members, left, now);
       renderPrompt(members, req, now);
+      if (u.want) { u.moving = true; if (ctx.showMoving) ctx.showMoving(u.want); }
+      else if (u.moving) { u.moving = false; if (ctx.endMoving) ctx.endMoving(); }      // answered, withdrawn or done: back to the map
       renderBanner();
     }
 
@@ -241,7 +248,7 @@
       $('tripCard').hidden = false;
       if (key !== u.cardKey) {
         u.cardKey = key;
-        $('tripTitle').textContent = going ? 'Trip in Progress' : 'Ready Up';
+        $('tripTitle').textContent = going ? 'Trip in progress' : 'Ready up';
         const ul = $('readyList'); const had = new Set([...ul.children].map((li) => li.dataset.id)); ul.innerHTML = '';
         members.forEach((m, i) => {
           const ready = m.ready > (trip.endedAt || 0), online = T.isOnline(m, now);
@@ -265,7 +272,7 @@
       if (going) {
         const off = members.filter((m) => !T.isOnline(m, now)).map((m) => m.name);
         if (waiting.length) { main = `Waiting for ${waiting[0].name} to rejoin`; sub = 'The meetup spot stays until the timer ends'; frac = waiting[0].remaining / T.RULES.rejoinMs; }
-        else if (round) { main = 'Vote on a place'; sub = pick || (T.holding(trip) ? 'The ride starts after the vote' : 'Open Places to Meet. You can keep driving.'); frac = Math.min(1, round.remaining / T.RULES.placeVoteMs); }
+        else if (round) { main = 'Vote on a place'; sub = pick || (T.holding(trip) ? 'The ride starts after the vote' : 'Open Places to meet. You can keep driving.'); frac = Math.min(1, round.remaining / T.RULES.placeVoteMs); }
         else { main = `Meeting near ${trip.spot ? trip.spot.name : 'the ping'}`; sub = off.length ? `${off.join(', ')} ${off.length > 1 ? 'are' : 'is'} offline · spot stays locked` : 'Spot is locked for everyone'; }
       } else {
         main = `${r.ready} of ${r.total} ready`;
@@ -295,9 +302,18 @@
         el.className = b.primary ? 'primary' : b.danger ? 'danger' : '';
         el.onclick = b.run; row.appendChild(el);
       }
+      clearTimeout(promptLeave); promptLeaving = false; box.classList.remove('out');
       box.hidden = false; box.style.animation = 'none'; void box.offsetWidth; box.style.animation = '';
     }
-    function hidePrompt() { $('tripPrompt').hidden = true; $('tripPrompt').dataset.key = ''; }
+    let promptLeave = 0, promptLeaving = false;
+    function hidePrompt() {
+      const box = $('tripPrompt');
+      if (box.hidden) return;
+      box.dataset.key = '';
+      if (promptLeaving) return;
+      promptLeaving = true; box.classList.add('out');
+      promptLeave = setTimeout(() => { promptLeaving = false; box.hidden = true; box.classList.remove('out'); }, 200);
+    }
 
     function renderPrompt(members, req, now) {
       const me = P().me.id;
@@ -312,8 +328,8 @@
       }
       if (req) {
         const mine = req.by === me, names = req.waiting.map((m) => `${m.name}${T.isOnline(m, now) ? '' : ' (offline)'}`).join(', ');
-        if (req.approved) return showPrompt('go:' + req.id, { title: 'Everyone agreed', text: 'Finding the new spot on the next location update…' });
-        if (mine) return showPrompt('mine:' + req.id, { title: 'Notifying friends in party', text: `Waiting for ${names}`, buttons: [{ label: 'Cancel request', run: cancelMove }] });
+        if (req.approved) return hidePrompt();                       // the loading screen says it, no card
+        if (mine) { u.want = { title: 'Notifying friends', text: `Waiting for ${names}`, cancel: cancelMove }; return hidePrompt(); }
         if (req.why === 'removed' && req.waiting.some((m) => m.id === me)) {
           return showPrompt('vote:' + req.id, { title: `${req.who} was removed`, text: 'Carry on to the same spot, or relocate? It only moves if everyone agrees.',
             buttons: [{ label: 'Carry on', run: () => vote(req.id, false) }, { label: 'Relocate', primary: true, run: () => vote(req.id, true) }] });
@@ -350,7 +366,11 @@
     function renderBanner() {
       if (!u.nav) return;
       const route = ctx.myRoute(), banner = $('navBanner'), bar = $('navBar');
-      if (!route) { banner.hidden = true; bar.hidden = true; return; }
+      // the cards belong to driving to a locked spot: not while a relocation question or the moving screen is up, not from the moment
+      // a new spot is decided until the vote is over and its result was acknowledged (OK, or the timer), and not before the first vote has ended
+      const trip = P().trip, now = Date.now(), deciding = trip.status !== 'going' || !trip.spot || T.holding(trip) || !!u.want || u.confirmRemove || u.revealing
+        || !!T.voteRound(P().list(), trip, now, P().code) || !!T.openRequest(P().list(), P().leftList(), trip, now);
+      if (!route || deciding) { banner.hidden = true; bar.hidden = true; return; }
       const steps = ctx.directions(route), next = steps[1];
       const me = myRec(), spot = P().trip.spot;
       if (me && spot && me.lat != null && haversine(me.lat, me.lon, spot.lat, spot.lon) < 60) u.arrived = true;

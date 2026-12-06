@@ -79,6 +79,7 @@ function phone(name, { code, leader, lat, lon }) {
     setSpot: (s) => (p.spot = s), setNav: (on) => (p.nav = on), directions: () => [],
     myRoute: () => (state.party ? { metres: roadMetres(state.party.me.id), seconds: 600 } : null),
     playRace: (done) => { p.races = (p.races || 0) + 1; done(); }, openPlaces: () => { p.opened = (p.opened || 0) + 1; }, revealWinner: (r, done) => { (p.reveals = p.reveals || []).push(r); done(); },
+    showMoving: (o) => { p.moving = o; p.movingShown = (p.movingShown || 0) + 1; }, endMoving: () => { p.moving = null; },
     startShow: (name, done) => { p.navEarly = p.nav; p.shows = (p.shows || 0) + 1; p.races = (p.races || 0) + 1; done(); },
     hasPlaces: () => !p.noPlaces,
     leaveParty: () => { p.removedFromParty = true; ui.detach(); state.party.leave(); state.party = null; },
@@ -140,21 +141,26 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   await drift(C, 33.55);
   ok(/heading away/.test(C.prompt()), 'the drifting member is asked');
   C.press('Move the meetup'); await advance(2000);
-  ok(/Notifying friends in party/.test(C.prompt()), 'requester sees "Notifying friends in party"');
+  ok(C.moving && /Notifying friends/.test(C.moving.title) && typeof C.moving.cancel === 'function' && !C.prompt(), 'requester sees the loading screen "Notifying friends" with a cancel button, no card');
   ok(/wants to move/.test(A.prompt()) && /wants to move/.test(B.prompt()), 'everyone else is asked');
   A.press('Move'); await advance(3000);
-  ok(spot(A) === s1 && /Bina/.test(C.prompt()), 'one approval is not enough; still waiting for Bina');
+  ok(spot(A) === s1 && C.moving && /Bina/.test(C.moving.text), 'one approval is not enough; still waiting for Bina');
+  ok(A.nav && A.$('navBanner').hidden && A.$('navBar').hidden, 'while a relocation is being decided the directions card and the timer bar are away');
   B.press('Move'); await advance(25000);
   ok(spot(A) !== s1 && same(A, B, C), 'all approve: the new spot reaches every phone');
   ok(!A.prompt() && !B.prompt() && !C.prompt(), 'prompts close');
+  ok([A, B, C].every((p) => !p.moving), 'the loading screen closes once the new spot is found');
+  ok([A, B, C].every((p) => p.movingShown >= 1), 'every phone saw the loading screen while the move was under way');
   ok([A, B, C].every((p) => p.races === 2 && p.opened === 2), 'after relocating every phone replays the search and offers places');
   ok([A, B, C].every((p) => p.$('tripMain').textContent === 'Vote on a place' && p.nav), 'a place vote opens while everyone keeps navigating');
+  ok([A, B, C].every((p) => p.$('navBanner').hidden && p.$('navBar').hidden), 'after a relocation both navigation cards stay away during the place vote');
   const choose = async (p, name, lat) => { p.party.update({ pick: { lat, lon: 73.05, name, at: p.trip.round + 1 } }, { urgent: true }); await advance(2000); };
   await choose(A, 'Cafe R', 33.70);
   await choose(B, 'Cafe R', 33.70);
   ok(A.trip.round > 0 && /2 of 3 voted · leading: Cafe R/.test(C.$('tripSub').textContent), 'the vote waits for the last member: ' + C.$('tripSub').textContent);
   await choose(C, 'Cafe S', 33.68); await advance(5000);
   ok(!A.trip.round && A.trip.spot.name === 'Cafe R' && same(A, B, C), 'all voted: every phone moves to the winner');
+  ok([A, B].every((p) => !p.$('navBanner').hidden && !p.$('navBar').hidden), 'the vote is over: the directions card and the timer bar come back');
 
   console.log('-- drifting again straight after a relocation (without coming back first)');
   await drift(C, C.party.members.get(C.id).lat - 0.09);      // about 10 km farther out than where C is now

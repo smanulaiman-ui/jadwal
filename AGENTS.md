@@ -8,7 +8,7 @@ Deferred work, known gaps and ideas live in **`UNFORGET.md`** (one ledger: check
 A static web app (no backend of our own, no build step, no API keys) that finds the **fairest** meetup point
 for 2–5 friends on Islamabad's real road network, taking into account **how each friend travels** (car / motorbike / bus / on foot).
 Friends can drop pins on one device, or join a **party** from their own phones and share live locations.
-It **visualises** two graph-search strategies as a race (the "Find Meetup Ping" button; in a party it is hidden and "I'm ready" also shows the meetup):
+It **visualises** two graph-search strategies as a race (the "Find meetup ping" button; in a party it is hidden and "I'm ready" also shows the meetup):
 
 - **One-by-one** (`sequential` in `js/algorithms.js`): full-city Dijkstra from each friend, then
   pick the node minimising the *longest* trip.
@@ -21,7 +21,7 @@ University group project.
 ## File map
 | File | Role |
 |---|---|
-| `index.html` | iOS-style layout: full-screen map + glass sheet (party, friends, Find Meetup Ping, result, road conditions, on the way, settings), place-suggestion pop-up, party dialog, inline SVG icon set (`#i-*`) |
+| `index.html` | iOS-style layout: full-screen map + glass sheet (party, friends, Find meetup ping, result, road conditions, on the way, settings), place-suggestion pop-up, party dialog, inline SVG icon set (`#i-*`) |
 | `css/style.css` | Apple dark-mode system colours, materials (blur), inset grouped lists, iOS switch/segmented/pop-up controls; ≤800px = draggable bottom sheet |
 | `js/graph.js` | `RoadGraph` (CSR adjacency, largest strongly-connected component, spatial grid, nearest node/segment), loading order: `data/islamabad_graph.json` → IndexedDB cache → live Overpass download. Prefers `name:en`; graph JSON `version: 2` |
 | `js/algorithms.js` | `MinHeap`, `MODES`, `buildCosts(g, hazards, traffic, mode)`, `sequential` / `simultaneous` / `toTarget` (accept one cost array **or one per friend**, plus per-friend start `offsets`), `path`, `directions` |
@@ -106,7 +106,7 @@ The party works between browsers on localhost; on real phones it needs **https h
 Examples: `jadwal.state.g.mainSize`, `jadwal.state.fast.work`, `jadwal.state.party.list()`, `jadwal.state.activeConds`.
 
 ## Status
-Done: iOS-style redesign + vector basemap, single "Find Meetup Ping" race (one-by-one then all-at-once), transport-aware fairness
+Done: iOS-style redesign + vector basemap, single "Find meetup ping" race (one-by-one then all-at-once), transport-aware fairness
 (car / bus / on foot), automatic road conditions (time-based hotspots + rush hour) with optional manual reports, nearby-place
 suggestion pop-up, party mode across phones via ntfy.sh with a HiveMQ backup, live recalculation, simulated group ride (bus wait included) + GPS navigation,
 share link, offline mode, installable PWA, phone emulator.

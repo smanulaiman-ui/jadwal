@@ -30,7 +30,7 @@
   const state = {
     g: null, friends: [], tool: null, basemap: null,
     slow: null, fast: null, shown: null, target: -1, venue: null,
-    costs: [], offsets: [], routes: [], routeLayer: null, meetMarker: null, activeConds: [],
+    costs: [], offsets: [], routes: [], routeLayer: null, floodHold: null, meetMarker: null, activeConds: [],
     hazards: new Map(), hazardSeq: 1, segHazard: new Map(),
     anim: null, ride: null, nav: null, venueLayer: null, nextId: 1, party: null, partyWatch: null,
     tripSpot: null,          // { node, name } while a party trip has a locked meetup spot
@@ -46,9 +46,10 @@
   };
   let toastTimer;
   function toast(msg, ms = 3200) {
-    const t = $('toast'); t.textContent = msg; t.hidden = false;
+    const t = $('toast'); t.textContent = msg; t.hidden = false; t.classList.remove('out');
     t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.classList.add('out'); toastTimer = setTimeout(() => { t.hidden = true; }, 260); }, ms);
   }
   function setStatus(msg, cls = '') { const s = $('status'); s.textContent = msg; s.className = 'status ' + cls; }
   function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -95,7 +96,7 @@
   function padOpts() {
     if (document.body.classList.contains('starting')) return { paddingTopLeft: [30, 60], paddingBottomRight: [30, 170], maxZoom: 15 };
     if (mobileMQ.matches) {
-      const sheetH = $('panel').dataset.sheet === 'peek' ? 130 : $('panel').getBoundingClientRect().height;
+      const sheetH = $('panel').dataset.sheet === 'peek' ? 100 : $('panel').getBoundingClientRect().height;
       const extra = $('suggest').hidden ? 0 : 230;
       return { paddingTopLeft: [28, 70], paddingBottomRight: [28, sheetH + extra + 20], maxZoom: 15 };
     }
@@ -192,6 +193,10 @@
     }
   }
   const flood = new FloodLayer(map);
+  /* The all-at-once search stays drawn after it ends, meeting at the ping, until navigation or a ride starts, the party's spot is
+   * decided, or the friends / meetup change (then it would show a stale picture). Routine recalculations leave it alone. */
+  const floodSig = () => state.friends.map((f) => f.node + ':' + f.mode).join('|') + '|' + (state.tripSpot ? state.tripSpot.node : '') + '|' + (state.venue ? state.venue.name : '');
+  function dropFlood() { flood.clear(); state.floodHold = null; }
 
   /* ---------------- friends ---------------- */
   function pinIcon(f) {
@@ -356,7 +361,7 @@
     if (secretMeetup()) { stopAnim(); if (state.shown) clearResult(); return; }
     const fixed = state.tripSpot || state.venue;
     if (state.friends.length < (state.tripSpot ? 1 : 2) || !state.g) return;
-    stopAnim(); flood.clear();
+    stopAnim(); if (state.floodHold !== floodSig()) dropFlood();
     const g = state.g, { costs, offsets } = currentCosts(), sources = state.friends.map((f) => f.node);
     // mid-ride the destination is locked in: just reroute the moving cars around the change
     if (state.ride) { rerouteRiders(); return; }
@@ -379,14 +384,19 @@
   function findPing() {
     if (state.friends.length < 2 || !state.g) return;
     hideSuggest(); state.venue = null; $('backToFair').hidden = true;
-    if (!$('showAnim').checked) { recalc({ full: true }); afterFound(); return; }
+    if (!$('showAnim').checked) {
+      recalc({ full: true });
+      if (state.target >= 0) setStatus(`Found the fairest spot · longest trip ${fmtMin(state.shown.longest)}`, 'ok');
+      afterFound(); return;
+    }
     peekOnMobile();
     run('sequential', () => { state.anim = setTimeout(() => run('simultaneous', afterFound), 900); });
   }
   function afterFound() {
     if (state.target < 0) return;
     fitResult();
-    setTimeout(() => { if (state.target >= 0 && !state.anim) showSuggest(); }, 650);
+    if (!mobileMQ.matches) $('panel').scrollTo({ top: $('resultCard').offsetTop - 12, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    setTimeout(() => { if (state.target >= 0 && !state.anim) { showSuggest(); fitResult(); } }, 650);   // frame the paths again: the pop-up now covers the bottom
   }
   function run(mode, then) {
     if (state.friends.length < 2) return;
@@ -419,6 +429,7 @@
       if (shown < res.log.n) state.anim = requestAnimationFrame(tick);
       else {
         state.anim = null; showResult(res);
+        if (!solo) state.floodHold = floodSig();                 // keep the meeting search on the map
         if (solo) setStatus(`One-by-one checked ${fmtInt(res.work)} roads. Now the smart way…`);
         else doneStatus();
         if (then) then();
@@ -489,7 +500,7 @@
   }
   function clearRoutes() { state.routeLayer.clearLayers(); }
   function clearResult(keepStats) {
-    clearRoutes(); flood.clear(); state.shown = null; state.target = -1;
+    clearRoutes(); dropFlood(); state.shown = null; state.target = -1;
     if (state.meetMarker) { map.removeLayer(state.meetMarker); state.meetMarker = null; }
     hideSuggest(); $('trips').innerHTML = '';
     $('simulate').disabled = true; $('navigate').disabled = true; $('directions').innerHTML = '';
@@ -522,11 +533,13 @@
       const li = document.createElement('li');
       li.className = 'trip' + (Math.abs(r.seconds - longest) < 1 ? ' longest' : '');
       const eta = rider ? (rider.done ? 'Arrived' : rider.wait > 0 ? `Waiting for the bus · ${fmtMin(rider.wait)}` : `ETA ${fmtMin(rider.remain)} · ${fmtKm(rider.remainM)} left`) : '';
-      const wait = f.mode === 'bus' && !rider ? ' (incl. wait)' : '';
-      li.innerHTML = `<span class="dot" style="background:${f.color.hex}"></span>
-        <span class="grow">${escapeHtml(f.name)}${eta ? `<span class="eta">${eta}</span>` : ''}</span>
-        <span class="mode" title="${MODE_INFO[f.mode].label}">${svg(MODE_INFO[f.mode].icon)}</span>
-        <span class="num">${fmtKm(r.metres)} · ${fmtMin(r.seconds)}${wait}</span>`;
+      const wait = f.mode === 'bus' && !rider ? ' · includes bus wait' : '';
+      // one scale for everyone: the longest trip fills the bar, so fairness is visible at a glance
+      const share = longest > 0 ? Math.max(4, (100 * r.seconds) / longest) : 100;
+      li.innerHTML = `<span class="avatar small" style="background:${f.color.hex}">${initial(f.name)}</span>
+        <span class="grow"><span class="line"><span class="who">${escapeHtml(f.name)}</span><span class="num">${fmtMin(r.seconds)}</span></span>
+          <span class="meter"><i style="width:${share.toFixed(0)}%;background:${f.color.hex}"></i></span>
+          <span class="sub" title="${MODE_INFO[f.mode].label}">${svg(MODE_INFO[f.mode].icon)}<span>${fmtKm(r.metres)}${wait}</span>${eta ? `<span class="eta">· ${eta}</span>` : ''}</span></span>`;
       ul.appendChild(li);
     });
   }
@@ -562,7 +575,7 @@
       tapLine(lines, () => showHotspot(h)).addTo(state.condLayer);
       const pin = L.marker([h.lat, h.lon], { pane: 'hazards', zIndexOffset: 300,
         icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-          html: `<div class="cond-pin ${h.type}"><span class="ring"></span>${svg(h.type === 'security' ? 'police' : 'traffic')}</div>` }) })
+          html: `<div class="cond-pin ${h.type}">${svg(h.type === 'security' ? 'police' : 'traffic')}</div>` }) })
         .on('click', () => { if (!state.tool) showHotspot(h); })
         .addTo(state.condLayer);
       if (!touchUI) pin.bindTooltip(escapeHtml(h.name), { direction: 'top', offset: [0, -14] });
@@ -635,6 +648,7 @@
     const closest = Math.min(...state.friends.map((f) => GraphLib.haversine(f.lat, f.lon, g.lat[t], g.lon[t])));
     return { cap: Math.max(100, closest / 2), centre: [g.lat[t], g.lon[t]] };
   }
+  const MAP_PLACES = 8;         // the cards list more; the map shows only the nearest few
   const WIDE_M = 1500;          // a party vote looks this far when nothing is within the fair radius
   const placeWithin = (lat, lon, metres) => state.g.pois.some((p) => GraphLib.haversine(lat, lon, p[0], p[1]) <= metres);
   /** Would a vote around this spot have anything to offer? */
@@ -677,17 +691,23 @@
       $('venueHint').textContent = !t || !t.voted ? (widened ? `Vote: nothing very close, showing up to ${fmtKm(WIDE_M)}` : 'Vote for a place: most votes wins')
         : `${t.voted} of ${t.total} voted${t.tied ? ` · tie, coin flip: ${t.winner.name}` : ` · ${t.complete ? 'chosen' : 'leading'}: ${t.winner.name}`}`;
     }
-    shown.forEach((v) => {
+    shown.forEach((v, rank) => {
       const vote = votes.find((p) => p.key === keyOf(v)), mine = !!vote && vote.voters.includes(state.party.me.id);
       const ic = VENUE_ICON[v.kind] || 'ping', chosen = inParty ? mine : !!state.venue && state.venue.name === v.name;
       const choose = () => (inParty ? voteFor(v) : chooseVenue(v));
       const label = !inParty ? (chosen ? 'Meeting here' : 'Meet here') : locked ? 'Spot locked' : mine ? 'Your vote' : 'Vote';
+      const seenVoters = state.seenVoters || (state.seenVoters = new Set());
       const count = vote ? `<span class="votes">${vote.voters.map((id) => {
         const i = state.friends.findIndex((f) => f.pid === id), f = state.friends[i];
-        return f ? `<i style="background:${f.color.hex}" title="${escapeHtml(f.name)}">${initial(f.name)}</i>` : '';
+        const fresh = !seenVoters.has(keyOf(v) + '>' + id); seenVoters.add(keyOf(v) + '>' + id);
+        return f ? `<i class="${fresh ? 'pop' : ''}" style="background:${f.color.hex}" title="${escapeHtml(f.name)}">${initial(f.name)}</i>` : '';
       }).join('')}${vote.voters.length} vote${vote.voters.length > 1 ? 's' : ''}</span>` : '';
-      L.marker([v.lat, v.lon], { icon: L.divIcon({ className: '', html: `<div class="venue-icon${chosen ? ' chosen' : ''}">${svg(ic)}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }) })
-        .bindTooltip(`${escapeHtml(v.name)} · ${fmtKm(v.d)}`).on('click', choose).addTo(state.venueLayer);
+      // the map stays readable: small dots for the nearest few, a full icon only for a chosen or voted place
+      if (rank < MAP_PLACES || chosen || vote) {
+        const html = chosen || vote ? `<div class="venue-icon${chosen ? ' chosen' : ''}">${svg(ic)}</div>` : '<div class="venue-dot"></div>';
+        L.marker([v.lat, v.lon], { icon: L.divIcon({ className: '', html, iconSize: [28, 28], iconAnchor: [14, 14] }) })
+          .bindTooltip(`${escapeHtml(v.name)} · ${fmtKm(v.d)}`).on('click', choose).addTo(state.venueLayer);
+      }
       const li = document.createElement('li'); li.className = 'card' + (chosen ? ' chosen' : '');
       li.innerHTML = `<span class="ic tint-orange">${svg(ic)}</span><b>${escapeHtml(v.name)}</b>
         <small><span class="kind">${escapeHtml(v.kind.replace('_', ' '))}</span> · ${fmtKm(v.d)} from the ping</small>${count}<button>${label}</button>`;
@@ -821,6 +841,7 @@
   /** Votes changed (null when no vote is open). */
   function onVotes(t) {
     state.tally = t;
+    if (!t) state.seenVoters = null;                      // a new vote starts: its faces pop in again
     const voting = !!(t && state.tripSpot), was = document.body.classList.contains('voting');
     document.body.classList.toggle('voting', voting);        // keeps the places pop-up visible while navigating
     if (was && !voting) hideSuggest();
@@ -838,13 +859,13 @@
   }
   function startRide() {
     if (!state.routes.length) return;
-    stopNav(); hideSuggest();
+    stopNav(); hideSuggest(); dropFlood();
     state.ride = { riders: state.routes.map((r, i) => (r ? makeRider(r, i) : null)), last: performance.now(), markers: [] };
     state.friends.forEach((f, i) => {
       const m = L.marker([f.lat, f.lon], { icon: L.divIcon({ className: '', html: `<div class="car" style="background:${f.color.hex}">${svg(MODE_INFO[f.mode].icon)}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }), zIndexOffset: 900 }).addTo(map);
       state.ride.markers[i] = m;
     });
-    setRowLabel($('simulate'), 'Stop Ride');
+    setRowLabel($('simulate'), 'Stop ride');
     setStatus('Group ride: 1 second = 1 minute. Report a closed road ahead of someone to watch them reroute.', 'live');
     peekOnMobile();
     const tick = (now) => {
@@ -910,7 +931,7 @@
     if (!state.ride) return;
     cancelAnimationFrame(state.ride.frame);
     state.ride.markers.forEach((m) => m && map.removeLayer(m));
-    state.ride = null; setRowLabel($('simulate'), 'Simulate Group Ride'); syncWakeLock();
+    state.ride = null; setRowLabel($('simulate'), 'Simulate group ride'); syncWakeLock();
     if (resetStatus && state.shown) setStatus('Ride stopped.');
   }
   $('simulate').onclick = () => (state.ride ? stopRide() : startRide());
@@ -938,10 +959,10 @@
   $('me').onchange = () => renderDirections();
   function startNav() {
     if (!navigator.geolocation) { toast('GPS is not available in this browser.'); return; }
-    stopRide();
+    stopRide(); dropFlood();
     $('meWrap').hidden = false;
     const i = +($('me').value || 0), f = state.friends[i];
-    setRowLabel($('navigate'), 'Stop Navigation');
+    setRowLabel($('navigate'), 'Stop navigation');
     setStatus(`Navigating ${f.name}. Your pin follows your GPS and reroutes if you take a detour.`, 'live');
     state.nav = { watch: navigator.geolocation.watchPosition((p) => onGps(p.coords.latitude, p.coords.longitude),
       () => { toast('GPS permission denied.'); stopNav(); }, { enableHighAccuracy: true, maximumAge: 3000 }) };
@@ -973,7 +994,7 @@
     if (!state.nav) return;
     if (state.nav.party) return;
     navigator.geolocation.clearWatch(state.nav.watch); state.nav = null; syncWakeLock();
-    setRowLabel($('navigate'), 'Navigate Me'); $('directions').innerHTML = '';
+    setRowLabel($('navigate'), 'Navigate me'); $('directions').innerHTML = '';
   }
   $('navigate').onclick = () => { if (state.nav) stopNav(); else startNav(); };
 
@@ -997,6 +1018,7 @@
     return { lat: pick ? pick.lat : lat, lon: pick ? pick.lon : lon, name: pick ? pick.name : placeName(lat, lon), eta: Math.round(res.longest) };
   }
   function setSpot(spot) {
+    dropFlood();                                                  // the spot is being decided or has changed
     if (!spot) { endStartShow(); endReveal(); }
     stopAnim(); stopRide(); hideSuggest(); state.venue = null; $('backToFair').hidden = true; state.venueLayer.clearLayers();
     state.tripSpot = spot ? { node: state.g.nearestNode(spot.lat, spot.lon), name: spot.name } : null;
@@ -1023,8 +1045,23 @@
   let showTimers = [];
   function endStartShow() {
     showTimers.forEach(clearTimeout); showTimers = [];
-    $('startShow').hidden = true; $('startShow').classList.remove('watching');
+    $('startShow').hidden = true; $('startShow').classList.remove('watching'); $('startShow').dataset.moving = '';
+    $('startCancel').hidden = true; $('startCancel').onclick = null;
     document.body.classList.remove('starting');
+  }
+  /** A relocation is under way (asking friends, then finding the new spot): the trip-start loading screen. Calling it
+   *  again only updates the words, so it can run every second. cancel: shows a button (the person who asked). */
+  function showMoving({ title, text, cancel }) {
+    if (document.visibilityState !== 'visible') return;
+    const box = $('startShow');
+    if (box.dataset.moving !== '1') {
+      endStartShow();
+      hideSuggest(); hideCondition(); peekOnMobile();
+      document.activeElement.blur();
+      box.hidden = false; box.dataset.moving = '1'; document.body.classList.add('starting');
+    }
+    $('startTitle').textContent = title; $('startText').textContent = text;
+    $('startCancel').hidden = !cancel; $('startCancel').onclick = cancel || null;
   }
   function startShow(spotName, done) {
     endStartShow();
@@ -1049,13 +1086,12 @@
   /* ---------------- vote result: cards jump in, the winner comes out ---------------- */
   let revealTimers = [];
   function endReveal() {
-    revealTimers.forEach(clearTimeout); revealTimers = [];
+    revealTimers.forEach((id) => { clearTimeout(id); clearInterval(id); }); revealTimers = [];
     $('reveal').hidden = true; $('reveal').className = 'reveal';
   }
   /** places: the voted places; winner: its key; tied: settled by the coin flip; done() once the person moves on. */
   function revealWinner({ places, winner, tied, button, autoMs }, done) {
     endReveal();
-    hideSuggest(); hideCondition(); peekOnMobile();
     const box = $('reveal'), ul = $('revealCards'), won = places.find((p) => p.key === winner);
     // a tie shows the tied cards only; otherwise the top few, always including the winner
     const shown = tied ? places.filter((p) => p.voters.length === won.voters.length) : places.slice(0, 3);
@@ -1063,26 +1099,40 @@
     ul.innerHTML = '';
     for (const p of shown) {
       const li = document.createElement('li'); li.className = 'card' + (p === won ? ' winner' : '');
-      const faces = p.voters.map((id) => {
+      const faces = p.voters.map((id, n) => {
         const f = state.friends.find((x) => x.pid === id);
-        return f ? `<i style="background:${f.color.hex}" title="${escapeHtml(f.name)}">${initial(f.name)}</i>` : '';
+        return f ? `<i style="background:${f.color.hex};--n:${n}" title="${escapeHtml(f.name)}">${initial(f.name)}</i>` : '';
       }).join('');
       li.innerHTML = `<span class="ic tint-orange">${svg('cup')}</span><b>${escapeHtml(p.name)}</b>
-        <span class="votes">${faces}${p.voters.length} vote${p.voters.length > 1 ? 's' : ''}</span><button>${button}</button>`;
+        <span class="votes">${faces}${p.voters.length} vote${p.voters.length > 1 ? 's' : ''}</span>
+        <button class="go" style="--ms:${autoMs}ms"><i class="fill"></i><span class="label">${button}</span></button>`;
       ul.appendChild(li);
     }
-    const finish = () => { endReveal(); done(); };
+    // pressing the button, or letting the bar run out, both move on; the box fades away instead of vanishing
+    const finish = () => {
+      if (box.classList.contains('leaving')) return;
+      revealTimers.forEach((id) => { clearTimeout(id); clearInterval(id); }); revealTimers = [];
+      box.classList.add('leaving'); revealTimers.push(setTimeout(endReveal, quick ? 0 : 260));
+      done();
+    };
     ul.querySelector('.winner button').onclick = finish;
     const quick = reducedMotion.matches, flip = tied && !quick;
     $('revealTitle').textContent = 'The votes are in';
     $('revealText').textContent = '';
     box.hidden = false;
+    // tidy what is behind the dim layer only once the cards have landed: doing it in the same frames made the slide-in stutter
+    revealTimers.push(setTimeout(() => { hideSuggest(); hideCondition(); peekOnMobile(); }, quick ? 0 : 700));
     const decide = () => {
       box.classList.remove('flipping'); box.classList.add('decided');
       $('revealTitle').textContent = won.name;
       $('revealText').textContent = tied ? 'The coin flip picked it' : places.length === 1 ? 'Chosen by everyone who voted' : 'Chosen by most votes';
       if (navigator.vibrate) navigator.vibrate([60, 60, 140]);
-      revealTimers.push(setTimeout(finish, autoMs));
+      revealTimers.push(setTimeout(() => box.classList.add('settled'), quick ? 0 : 480));     // the other cards are gone: drop them from the layout
+      // the button fills over autoMs (CSS) and shows the seconds left; at zero it acts as if it were pressed
+      const left = ul.querySelector('.winner .label'), t0 = Date.now(), tick = () => {
+        left.textContent = `${button} · ${Math.max(0, Math.ceil((autoMs - (Date.now() - t0)) / 1000))}`;
+      };
+      tick(); void box.offsetWidth; box.classList.add('counting'); revealTimers.push(setInterval(tick, 500), setTimeout(finish, autoMs));
     };
     if (flip) revealTimers.push(setTimeout(() => {
       $('revealTitle').textContent = "It's a tie"; $('revealText').textContent = 'Flipping a coin…'; box.classList.add('flipping');
@@ -1096,7 +1146,7 @@
     const auto = (state.activeConds || []).map((h) => {
       const security = h.type === 'security';
       return { id: 'a:' + h.id, color: security ? '#5E5CE6' : '#FF9F0A', lines: h.segs.map(ends), lat: h.lat, lon: h.lon,
-        html: `<div class="cond-pin ${h.type}"><span class="ring"></span>${svg(security ? 'police' : 'traffic')}</div>`, open: () => showHotspot(h) };
+        html: `<div class="cond-pin ${h.type}">${svg(security ? 'police' : 'traffic')}</div>`, open: () => showHotspot(h) };
     });
     const mine = [...state.hazards].map(([id, r]) => {
       const style = HAZARD_STYLE[r.type];
@@ -1150,14 +1200,14 @@
     return r ? r.metres : Infinity;
   }
   const tripUI = window.JadwalTripUI.create({
-    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, startShow, revealWinner, onVotes, hasPlaces, openPlaces: showSuggest,
+    state, $, svg, esc: escapeHtml, fmtKm, fmtMin, map, toast, computeSpot, setSpot, roadMetres, playRace, startShow, showMoving, endMoving: endStartShow, revealWinner, onVotes, hasPlaces, openPlaces: () => { showSuggest(); fitResult(); },
     byHand: () => !$('partyGps').checked,
     haversine: GraphLib.haversine, directions: (r) => A.directions(state.g, r),
     colour: (i) => COLORS[i % COLORS.length].hex,
     myRoute: () => (myIndex() >= 0 && state.target >= 0 ? state.routes[myIndex()] : null),
     leaveParty: () => leaveParty({ quiet: true }),
     setNav: (on) => {
-      if (on) { stopNav(); stopRide(); state.nav = { party: true }; peekOnMobile(); drive.start(); }
+      if (on) { stopNav(); stopRide(); dropFlood(); state.nav = { party: true }; peekOnMobile(); drive.start(); }
       else { if (state.nav && state.nav.party) state.nav = null; drive.stop(); }
       document.body.classList.toggle('navigating', on);
       syncWakeLock();
@@ -1168,7 +1218,7 @@
   let partyKind = 'start', partyMode = localStorage.getItem('jadwal-mode') || 'car';
   function openPartyDialog(kind, code = '') {
     partyKind = kind;
-    $('partyDialogTitle').textContent = kind === 'join' ? 'Join a Party' : 'Start a Party';
+    $('partyDialogTitle').textContent = kind === 'join' ? 'Join a party' : 'Start a party';
     $('partyGo').textContent = kind === 'join' ? 'Join' : 'Start';
     $('codeRow').hidden = kind !== 'join';
     $('partyCodeInput').value = code;
@@ -1200,7 +1250,7 @@
     startParty(partyKind === 'join' ? code : PartyLib.newCode(), name, partyMode, partyKind !== 'join');
   });
 
-  /* The party survives closing the app: only "Leave Party" (or being removed) forgets it. */
+  /* The party survives closing the app: only "Leave party" (or being removed) forgets it. */
   const SAVED_PARTY = 'jadwal-party', RESUME_MS = 3 * 3600 * 1000;      // same as when others drop a silent member
   function saveParty() {
     const p = state.party; if (!p) return;
@@ -1353,18 +1403,23 @@
 
   /* ---------------- bottom sheet (peek / half / full) ---------------- */
   const panel = $('panel');
+  let expandTimer = 0;
   function setSheet(pos) {
+    if (panel.dataset.sheet === 'peek' && pos !== 'peek') {        // content was hidden: let it fade in with the sheet
+      panel.classList.add('expanding'); clearTimeout(expandTimer); expandTimer = setTimeout(() => panel.classList.remove('expanding'), 450);
+    }
     panel.dataset.sheet = pos;
     $('panelToggle').setAttribute('aria-label', pos === 'peek' ? 'Expand panel' : 'Collapse panel');
     if (pos === 'peek') panel.scrollTop = 0;
   }
   function peekOnMobile() { if (mobileMQ.matches) setSheet('peek'); }
   setSheet('half');
+  $('panel').addEventListener('scroll', () => $('panel').classList.toggle('scrolled', $('panel').scrollTop > 4), { passive: true });
   $('panelToggle').onclick = () => setSheet(panel.dataset.sheet === 'peek' ? 'half' : 'peek');
   /** Drag from the handle or header (anywhere when collapsed). A flick or a 60px drag moves a step; a long drag snaps to the nearest. */
   (function sheetDrag() {
     const grab = $('sheetHandle'), NEXT = { peek: 'half', half: 'full', full: 'half' };
-    const stops = () => [['peek', 118], ['half', window.innerHeight * 0.5], ['full', window.innerHeight - 56]];
+    const stops = () => [['peek', 88], ['half', window.innerHeight * 0.5], ['full', window.innerHeight - 56]];
     let d = null;
     panel.addEventListener('pointerdown', (e) => {
       if (!mobileMQ.matches || !e.isPrimary || e.button || e.target.closest('.sheet-head button')) return;
@@ -1484,13 +1539,12 @@
     const overlay = $('loading');
     overlay.classList.remove('hidden');
     try {
-      const { graph, from } = await GraphLib.loadGraph((msg) => { $('loadingText').textContent = msg; }, { forceDownload: force });
+      const { graph } = await GraphLib.loadGraph((msg) => { $('loadingText').textContent = msg; }, { forceDownload: force });
       state.g = graph;
       const [s, w, n, e] = graph.bbox;
       map.setMaxBounds([[s - 0.05, w - 0.08], [n + 0.05, e + 0.08]]);
       flood.reset();
-      const src = { file: 'saved data', cache: 'offline copy', overpass: 'live OpenStreetMap download' }[from];
-      setStatus(`${fmtInt(graph.mainSize)} intersections ready (${src})`, 'ok');
+      setStatus(`${tapWord} the map to add 2–5 friends`, 'ok');
       const wait = reducedMotion.matches ? 0 : 1500 - performance.now();      // measured from page open
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       overlay.classList.add('hidden'); document.body.classList.add('ready');
@@ -1500,7 +1554,7 @@
       // reopened (or reloaded) while in a party: go straight back in, unless the link is for another one
       if (saved && (pm ? pm[1] === saved.code : !location.hash.includes('f='))) {
         startParty(saved.code, saved.name, saved.mode, false, saved);
-        toast(`You're back in party ${saved.code}. Use Leave Party to get out.`, 6000);
+        toast(`You're back in party ${saved.code}. Use Leave party to get out.`, 6000);
       } else if (pm) openPartyDialog('join', pm[1]);
       else if (loadHash()) { findPing(); }
       else toast(`${tapWord} the map to drop your friends, or start a party.`, 5000);
@@ -1508,7 +1562,7 @@
       console.error(err);
       $('loadingText').innerHTML = `Could not load the road network.<br><small>${escapeHtml(err.message || err)}</small><br><br>
         Check your internet connection, or run <code>python scripts/extract_graph.py</code>.
-        <br><button class="btn-primary" id="retry">Try Again</button>`;
+        <br><button class="btn-primary" id="retry">Try again</button>`;
       $('retry').onclick = () => boot(true);
     }
   }
@@ -1518,5 +1572,5 @@
   });
   setupOffline();
   boot();
-  window.jadwal = { state, map, recalc, run, findPing, drive, driveConditions }; // handy for debugging in the console
+  window.jadwal = { state, map, recalc, run, findPing, drive, driveConditions, revealWinner }; // handy for debugging in the console
 })();
