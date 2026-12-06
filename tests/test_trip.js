@@ -62,16 +62,16 @@ test('trip merge: higher revision wins, ties resolve the same way on both phones
   const x = { rev: 3, by: 'b' }, y = { rev: 3, by: 'a' }, z = { rev: 4, by: 'z' };
   assert.strictEqual(T.mergeTrip(x, y), y); assert.strictEqual(T.mergeTrip(y, x), y); assert.strictEqual(T.mergeTrip(y, z), z);
 });
-test('drift: more than 5 km farther than the closest approach; GPS needs two updates', () => {
+test('drift: more than 2 km farther than the closest approach; GPS needs two updates', () => {
   const t = T.driftTracker();
-  for (const d of [4000, 3000, 8000]) assert.strictEqual(T.stepDrift(t, d), false);    // exactly 5 km over: not yet
-  assert.strictEqual(T.stepDrift(t, 8100), false);                                     // first update over
-  assert.strictEqual(T.stepDrift(t, 7900), false);                                     // back under: reset
-  assert.strictEqual(T.stepDrift(t, 8200), false); assert.strictEqual(T.stepDrift(t, 8300), true);
-  assert.strictEqual(T.stepDrift(t, 13000), false);                                    // needs a further 5 km
+  for (const d of [4000, 3000, 5000]) assert.strictEqual(T.stepDrift(t, d), false);    // exactly 2 km over: not yet
+  assert.strictEqual(T.stepDrift(t, 5100), false);                                     // first update over
+  assert.strictEqual(T.stepDrift(t, 4900), false);                                     // back under: reset
+  assert.strictEqual(T.stepDrift(t, 5200), false); assert.strictEqual(T.stepDrift(t, 5300), true);
+  assert.strictEqual(T.stepDrift(t, 7000), false);                                     // needs a further 2 km
   const h = T.driftTracker();
   assert.strictEqual(T.stepDrift(h, 1000, true), false);
-  assert.strictEqual(T.stepDrift(h, 6100, true), true);                                // a hand-moved pin asks at once
+  assert.strictEqual(T.stepDrift(h, 3100, true), true);                                // a hand-moved pin asks at once
 });
 test('place votes: majority wins, a tie is a coin flip every phone agrees on', () => {
   const pick = (name, lat, at = 100) => ({ lat, lon: 73, name, at });

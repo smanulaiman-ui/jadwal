@@ -13,7 +13,7 @@
     countdownMs: 150000,      // majority ready: start after 2 min 30 s
     rejoinMs: 300000,         // a member who left has 5 min to come back
     offlineMs: 180000,        // nothing received for 3 min = offline (heartbeat is 90 s)
-    driftMetres: 5000,        // this much farther from the spot than the closest approach
+    driftMetres: 2000,        // this much farther from the spot than the closest approach
     driftHits: 2,             // GPS location updates in a row (a pin moved by hand counts at once)
     placeVoteMs: 90000,       // voting on places stays open this long
     introMs: 25000,           // extra time for the first vote: the start screen and search play first
