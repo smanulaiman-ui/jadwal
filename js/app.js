@@ -228,6 +228,7 @@
       mode: MODE_INFO[mode] ? mode : 'car', pid: extra.pid || null, me: !!extra.me };
     const draggable = !state.party || f.me;
     f.marker = L.marker([lat, lon], { draggable, icon: pinIcon(f), autoPan: true, zIndexOffset: 500 }).addTo(map);
+    f.marker.on('click', () => { if (state.party && f.pid && tripUI) tripUI.profile(f.pid); });
     f.marker.on('drag', () => onPinMove(f, false));
     f.marker.on('dragend', () => onPinMove(f, true));
     f.where = placeName(lat, lon);
@@ -286,7 +287,7 @@
       });
       const modeBtn = li.querySelector('.mode-btn');
       if (mine) modeBtn.onclick = () => setMode(f, MODE_ORDER[(MODE_ORDER.indexOf(f.mode) + 1) % MODE_ORDER.length]);
-      li.querySelector('.avatar').onclick = () => map.setView([f.lat, f.lon], 15);
+      li.querySelector('.avatar').onclick = () => { map.setView([f.lat, f.lon], 15); if (inParty && f.pid) tripUI.profile(f.pid); };
       const [loc, del] = [li.querySelector('.icon-btn:not(.del)'), li.querySelector('.icon-btn.del')];
       if (loc) loc.onclick = () => locate((lat, lon) => {
         if (moveFriend(f, lat, lon)) {

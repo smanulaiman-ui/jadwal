@@ -359,6 +359,20 @@ input[type=range] { accent-color: var(--blue); width: 130px; }
   padding: 18px 16px 12px; text-align: center; border-radius: 20px; background: rgba(36, 36, 38, .9);
   backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%);
   border: 0.5px solid rgba(255,255,255,.1); box-shadow: 0 24px 70px rgba(0,0,0,.6); animation: alert-in .45s var(--spring); }
+/* a friend's profile: tap a row, an avatar or a pin */
+.ready-row { cursor: pointer; }
+.profile-card { position: absolute; z-index: 2450; left: 50%; top: 38%; transform: translate(-50%, -50%); width: min(310px, calc(100vw - 40px));
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-radius: 20px; background: rgba(36, 36, 38, .92);
+  backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border: 0.5px solid rgba(255,255,255,.1); box-shadow: 0 24px 70px rgba(0,0,0,.6); animation: alert-in .35s var(--spring); cursor: pointer; }
+.profile-card b { display: block; font-family: var(--font-display); font-size: 17px; font-weight: 700; }
+.profile-card small { display: block; margin-top: 3px; font-size: 13px; color: var(--label2); }
+.profile-card .chip { display: inline-block; margin: 4px 0 2px; padding: 2px 10px; border-radius: 999px; font-style: normal; font-size: 13px; font-weight: 600; background: var(--fill); color: var(--label); }
+.profile-card[data-key="arrived"] .chip, .profile-card[data-key="almost"] .chip { background: rgba(48,209,88,.18); color: var(--green); }
+.profile-card[data-key="parking"] .chip { background: rgba(10,132,255,.2); color: var(--blue); }
+.profile-card[data-key="stopped"] .chip { background: rgba(255,159,10,.2); color: var(--orange); }
+.profile-card[data-key="away"] .chip { background: rgba(255,69,58,.2); color: #ff6961; }
+.profile-card[data-key="offline"] .chip { color: var(--label2); }
 .prompt.out { animation: alert-out .2s var(--ease) forwards; }
 @keyframes alert-out { to { transform: translate(-50%, -50%) scale(.94); opacity: 0; } }
 .prompt > b { font-family: var(--font-display); font-size: 17px; font-weight: 700; }

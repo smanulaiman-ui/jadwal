@@ -12,7 +12,7 @@
     let u = null, timer = 0;
     const fresh = () => ({ openRound: 0, awaitVote: false, attachedAt: Date.now(), spotKey: '', status: 'lobby', leader: null, dueAt: 0, approved: null,
       leadAt: 0, drift: null, lastPos: null, driftAsk: false, confirmRemove: null, closeAt: 0, asked: null, voteKey: undefined, votesSeen: new Set(), nav: false,
-      follow: true, arrived: false, joinedNav: false, cardKey: '', promptKey: '', moving: false, want: null, revealing: false });
+      follow: true, arrived: false, joinedNav: false, cardKey: '', promptKey: '', trail: new Map(), profileId: null, profileTimer: 0, moving: false, want: null, revealing: false });
 
     const P = () => state.party;
     const myRec = () => P().members.get(P().me.id);
@@ -20,6 +20,44 @@
     const nameOf = (id) => (P().members.get(id) || P().left.get(id) || {}).name || 'A friend';
     const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
     const iAmReady = () => P().me.ready > (P().trip.endedAt || 0);
+
+    /* ---------------- statuses: from movement and distance to the spot ---------------- */
+    const MODE_NAMES = { car: 'Car', moto: 'Bike', bus: 'Bus', walk: 'On foot' };
+    function track(members, now) {
+      for (const m of members) if (m.lat != null) T.pushTrail(u.trail.get(m.id) || (u.trail.set(m.id, []), u.trail.get(m.id)), { lat: m.lat, lon: m.lon, road: ctx.roadMetres(m.id) }, now);
+    }
+    const riding = () => P().trip.status === 'going' && !!P().trip.spot && !T.holding(P().trip);
+    function statusOf(m, now) {
+      const spot = P().trip.spot;
+      return T.memberStatus({ now, online: T.isOnline(m, now), ready: m.ready > (P().trip.endedAt || 0),
+        straight: m.lat != null && spot ? haversine(m.lat, m.lon, spot.lat, spot.lon) : Infinity,
+        road: ctx.roadMetres(m.id), trail: u.trail.get(m.id) || [] });
+    }
+    /* tapping a profile (a row, an avatar or a pin) opens a small card with what they are doing */
+    function renderProfile() {
+      const box = $('profileCard'), m = u && u.profileId && P() && P().members.get(u.profileId);
+      if (!m) { box.hidden = true; return; }
+      const now = Date.now(), trip = P().trip, spot = trip.spot, i = P().list().findIndex((x) => x.id === m.id);
+      const st = trip.status === 'going' && !T.holding(trip) ? statusOf(m, now) : null;
+      const road = trip.status === 'going' && spot ? ctx.roadMetres(m.id) : Infinity;
+      const ago = m.me ? 'just now' : (s => (s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`))(Math.max(0, Math.round((now - m.seen) / 1000)));
+      const rows = [];
+      if (isFinite(road) && spot) rows.push(`${fmtKm(road)} by road to ${esc(spot.name)}`);
+      rows.push(`${MODE_NAMES[m.mode] || 'Car'} · location updated ${ago}`);
+      if (m.id === P().trip.leader) rows.push('Party leader');
+      box.dataset.key = st ? st.key : 'plain';
+      box.innerHTML = `<span class="avatar" style="background:${ctx.colour(i)}">${esc((m.name[0] || '?').toUpperCase())}</span>
+        <span class="grow"><b>${esc(m.name)}${m.me ? ' (you)' : ''}</b><em class="chip">${st ? st.label : T.isOnline(m, now) ? (m.ready > (trip.endedAt || 0) ? 'Ready' : 'Not ready') : 'Offline'}</em>
+        ${rows.map((r) => `<small>${r}</small>`).join('')}</span>`;
+      box.hidden = false;
+    }
+    function profile(id) {
+      if (!u || !P() || !P().members.get(id)) return;
+      u.profileId = id; clearTimeout(u.profileTimer);
+      const box = $('profileCard'); box.hidden = true; renderProfile(); box.style.animation = 'none'; void box.offsetWidth; box.style.animation = '';
+      u.profileTimer = setTimeout(closeProfile, 9000);
+    }
+    function closeProfile() { if (!u) return; u.profileId = null; clearTimeout(u.profileTimer); $('profileCard').hidden = true; }
 
     /* ---------------- actions ---------------- */
     function toggleReady() {
@@ -213,8 +251,10 @@
         }
       } else u.closeAt = 0;
 
+      track(members, now);
       shareVotes(members, trip);
       renderCard(members, left, now);
+      if (u.profileId) renderProfile();
       renderPrompt(members, req, now);
       if (u.want) { u.moving = true; if (ctx.showMoving) ctx.showMoving(u.want); }
       else if (u.moving) { u.moving = false; if (ctx.endMoving) ctx.endMoving(); }      // answered, withdrawn or done: back to the map
@@ -244,7 +284,7 @@
       const t = round ? round.tally : null;
       const pick = t && t.winner && `${t.voted} of ${t.total} voted · ${t.tied ? 'tie, coin flip: ' : t.complete ? 'chosen: ' : 'leading: '}${t.winner.name}`;
       const key = JSON.stringify([trip.status, trip.leader, members.map((m) => [m.id, m.name, m.ready > (trip.endedAt || 0), T.isOnline(m, now)]),
-        waiting.map((w) => w.id), iAmReady(), pick, trip.round]);
+        waiting.map((w) => w.id), iAmReady(), pick, trip.round, riding() ? members.map((m) => statusOf(m, now).key) : 0]);
       $('tripCard').hidden = false;
       if (key !== u.cardKey) {
         u.cardKey = key;
@@ -254,11 +294,12 @@
           const ready = m.ready > (trip.endedAt || 0), online = T.isOnline(m, now);
           const li = document.createElement('li'); li.className = 'ready-row' + (had.has(m.id) ? '' : ' enter'); li.dataset.id = m.id;
           li.innerHTML = `<span class="avatar small" style="background:${ctx.colour(i)}">${esc((m.name[0] || '?').toUpperCase())}</span>
-            <span class="grow">${esc(m.name)}${m.me ? ' (you)' : ''}<small>${m.id === trip.leader ? 'Party leader · ' : ''}${!online ? 'Offline' : ready ? (going ? 'On the way' : 'Ready') : 'Not ready'}</small></span>
+            <span class="grow">${esc(m.name)}${m.me ? ' (you)' : ''}<small>${m.id === trip.leader ? 'Party leader · ' : ''}${riding() ? statusOf(m, now).label : !online ? 'Offline' : ready ? (going ? 'On the way' : 'Ready') : 'Not ready'}</small></span>
             <span class="state ${!online ? 'off' : ready ? 'yes' : ''}">${ready ? svg('check') : ''}</span>
             ${leading && !m.me ? `<button class="icon-btn del" aria-label="Remove ${esc(m.name)}">${svg('minus')}</button>` : ''}`;
           const del = li.querySelector('.del');
-          if (del) del.onclick = () => { u.confirmRemove = m.id; sync(); };
+          if (del) del.onclick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); u.confirmRemove = m.id; sync(); };
+          li.onclick = () => profile(m.id);
           ul.appendChild(li);
         });
         const b = $('readyBtn');
@@ -407,6 +448,7 @@
       sync();
     }
 
+    $('profileCard').onclick = closeProfile;
     $('readyBtn').onclick = toggleReady;
     $('endTrip').onclick = endTrip;
     $('navStop').onclick = toggleReady;
@@ -418,9 +460,9 @@
       attach() { u = fresh(); hidePrompt(); clearInterval(timer); timer = setInterval(sync, 1000); sync(); },
       detach() {
         stopNav(); u = null; clearInterval(timer); hidePrompt();
-        $('tripCard').hidden = true; $('readyList').innerHTML = '';
+        $('tripCard').hidden = true; $('readyList').innerHTML = ''; $('profileCard').hidden = true;
       },
-      sync, onRoute,
+      sync, onRoute, profile,
       leading: () => !!(u && P() && isLeader()),
       going: () => !!(P() && P().trip.status === 'going'),
     };

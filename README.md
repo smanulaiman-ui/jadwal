@@ -39,6 +39,7 @@ like an app and needs no account, no API keys and no server of our own.
 - Ready-up with a majority countdown, a place vote, and a result animation.
 - Moving the spot during a trip needs everyone's approval. If you drift 2 km farther from the spot than your closest
   approach, the app asks whether to move the meetup. Approval replays the search and opens a new place vote.
+- Automatic statuses from movement and distance to the spot (on the way, almost there, parking, stopped, heading away, arrived). Tap a friend in the list, their avatar or their pin to see their status, distance and transport.
 - Someone who leaves has 5 minutes to come back. If they don't, everyone is asked whether to carry on or relocate.
 - The party leader can remove members and end the trip. If the leader goes quiet, the nearest member takes over.
 - Phones talk through two free relays at once (ntfy.sh and a public MQTT broker), so one blocked relay doesn't break the party.

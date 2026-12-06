@@ -133,6 +133,12 @@ const same = (...ps) => ps.every((p) => spot(p) && spot(p) === spot(ps[0]));
   ok(!A.trip.round && A.nav && B.nav && !C.nav, 'after the vote ready members navigate; the late one does not yet');
   C.ready(); await advance(2000);
   ok(C.nav, 'the late member joins navigation');
+  const row = (p, who) => p.$('readyList').children.find((c) => c.innerHTML.includes('>' + who + '<small>') || c.innerHTML.includes('>' + who + ' (you)<small>'));
+  row(A, 'Bina').onclick(); await advance(500);
+  ok(!A.$('profileCard').hidden && /Bina/.test(A.$('profileCard').innerHTML) && /by road to/.test(A.$('profileCard').innerHTML), 'tapping a friend opens their profile card with distance to the spot');
+  A.$('profileCard').onclick(); ok(A.$('profileCard').hidden, 'tapping the card closes it');
+  await advance(70000);
+  ok(/Stopped|Parking|Arrived/.test(A.$('readyList').children.map((c) => c.innerHTML).join()), 'members who stay put show a stopped status after a minute');
 
   console.log('\n-- drifting and approval');
   const s1 = spot(A);

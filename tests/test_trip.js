@@ -105,4 +105,26 @@ test('only one phone acts first: the leader, then by id', () => {
   assert.strictEqual(T.electionDelay(ms, { leader: 'c' }, 'c', NOW), 0);
   assert.strictEqual(T.electionDelay(ms, { leader: 'c' }, 'a', NOW), 8000);
 });
+test('statuses: from movement and distance to the spot', () => {
+  const at = (dLat, ago, road) => ({ at: NOW - ago, lat: 33.7 + dLat, lon: 73.05, road });
+  const still = (road) => [at(0, 45000, road), at(0, 30000, road), at(0, 15000, road), at(0, 0, road)];       // not moving
+  const moving = (r0, r1) => [at(0.004, 45000, r0), at(0.003, 30000, (2 * r0 + r1) / 3), at(0.002, 15000, (r0 + 2 * r1) / 3), at(0.001, 0, r1)];
+  const s = (o) => T.memberStatus({ now: NOW, online: true, ready: true, straight: 3000, road: 4000, trail: moving(4200, 4000), ...o }).label;
+  assert.strictEqual(s({ online: false }), 'Offline');
+  assert.strictEqual(s({ ready: false }), 'Not ready');
+  assert.strictEqual(s({ straight: 30 }), 'Arrived');
+  assert.strictEqual(s({ straight: 200, road: 260, trail: still(260) }), 'Parking', 'stopped close to the spot');
+  assert.strictEqual(s({ straight: 3000, trail: still(4000) }), 'Stopped', 'stopped far from the spot');
+  assert.strictEqual(s({ straight: 700, road: 800, trail: moving(1200, 800) }), 'Almost there');
+  assert.strictEqual(s({ trail: moving(4000, 4500) }), 'Heading away', 'road distance grew by more than 300 m');
+  assert.strictEqual(s({}), 'On the way');
+  assert.strictEqual(s({ trail: still(4000).slice(2) }), 'On the way', 'two points are not enough to call someone stopped');
+  const tr = [];
+  T.pushTrail(tr, { lat: 1, lon: 2, road: 9 }, NOW); T.pushTrail(tr, { lat: 1, lon: 2, road: 9 }, NOW + 1000);
+  assert.strictEqual(tr.length, 1, 'the same place a moment later adds nothing');
+  T.pushTrail(tr, { lat: 1, lon: 2, road: 9 }, NOW + 16000); T.pushTrail(tr, { lat: 5, lon: 2, road: 7 }, NOW + 17000);
+  assert.strictEqual(tr.length, 3, 'a 15 s gap or a new position adds a point');
+  T.pushTrail(tr, { lat: 6, lon: 2, road: 6 }, NOW + 400000);
+  assert.strictEqual(tr.length, 1, 'points older than 3 minutes are dropped');
+});
 console.log(`All ${n} trip-rule tests passed ✔`);

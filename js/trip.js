@@ -18,6 +18,13 @@
     placeVoteMs: 90000,       // voting on places stays open this long
     introMs: 25000,           // extra time for the first vote: the start screen and search play first
     electionStepMs: 8000,     // stagger so normally only one phone performs a shared action
+    arrivedM: 60,             // status: this close to the spot = Arrived
+    almostM: 1000,            // status: less than this much road left = Almost there
+    parkM: 400,               // status: stopped this close to the spot = Parking (farther away = Stopped)
+    stopM: 40,                // status: moved less than this in stopMs = stopped (GPS wobble is smaller)
+    stopMs: 60000,
+    awayM: 300,               // status: road distance grew by this much over the trail = Heading away
+    trailMs: 180000, trailGapMs: 15000,
   };
 
   const emptyTrip = () => ({ rev: 0, by: '', status: 'lobby', leader: null, removed: [], spot: null, at: 0, startedAt: 0, endedAt: 0, eta: 0, round: 0, moved: 0, cut: null });
@@ -159,7 +166,33 @@
     return true;
   }
 
-  const api = { RULES, emptyTrip, mergeTrip, isOnline, readiness, tally, holding, voteRound, waitingRejoin, requests, openRequest, nextLeader, electionDelay, driftTracker, stepDrift };
+  /* ---------------- statuses: worked out from movement and distance to the spot; display only, never a rule ---------------- */
+  const metres = (a, b) => Math.hypot((a.lat - b.lat) * 111000, (a.lon - b.lon) * 111000 * Math.cos((a.lat * Math.PI) / 180));
+  /** Remember where a member was (a position, or a gap of trailGapMs); old points are dropped. Returns the same array. */
+  function pushTrail(trail, p, now) {
+    const last = trail[trail.length - 1];
+    if (!last || now - last.at >= RULES.trailGapMs || last.lat !== p.lat || last.lon !== p.lon) trail.push({ at: now, lat: p.lat, lon: p.lon, road: p.road });
+    while (trail.length && now - trail[0].at > RULES.trailMs) trail.shift();
+    return trail;
+  }
+  /**
+   * What a member is doing on the way to the locked spot: { key, label }.
+   * straight / road: metres to the spot (straight line, along the roads); trail: pushTrail points, oldest first.
+   */
+  function memberStatus({ now, online, ready, straight, road, trail }) {
+    if (!online) return { key: 'offline', label: 'Offline' };
+    if (!ready) return { key: 'idle', label: 'Not ready' };
+    if (straight < RULES.arrivedM) return { key: 'arrived', label: 'Arrived' };
+    const recent = trail.filter((p) => now - p.at <= RULES.stopMs), last = recent[recent.length - 1];
+    const stopped = recent.length >= 3 && last.at - recent[0].at >= RULES.stopMs * 0.6 && recent.every((p) => metres(p, last) < RULES.stopM);
+    if (stopped) return straight < RULES.parkM ? { key: 'parking', label: 'Parking' } : { key: 'stopped', label: 'Stopped' };
+    if (road < RULES.almostM) return { key: 'almost', label: 'Almost there' };
+    const far = trail.filter((p) => Number.isFinite(p.road));
+    if (far.length >= 3 && far[far.length - 1].road - far[0].road > RULES.awayM) return { key: 'away', label: 'Heading away' };
+    return { key: 'going', label: 'On the way' };
+  }
+
+  const api = { pushTrail, memberStatus, RULES, emptyTrip, mergeTrip, isOnline, readiness, tally, holding, voteRound, waitingRejoin, requests, openRequest, nextLeader, electionDelay, driftTracker, stepDrift };
   root.JadwalTrip = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
