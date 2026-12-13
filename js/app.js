@@ -299,6 +299,8 @@
       if (del) del.onclick = () => removeFriend(f);
       ul.appendChild(li);
     });
+    if (!state.friends.length) ul.innerHTML = `<li class="friends-empty"><span class="pin-demo"><i></i><i></i>${svg('ping')}</span>
+      <span><b>${inParty ? 'Waiting for friends' : 'No friends yet'}</b><small>${inParty ? 'They appear here as they join' : `${tapWord} the map to drop a pin`}</small></span></li>`;
     $('friendHint').textContent = inParty
       ? 'Everyone who joins the party appears here with their live location.'
       : state.friends.length < 2
@@ -721,7 +723,10 @@
   function showSuggest() {
     if (state.target < 0) return;
     const box = $('suggest');
-    if (box.hidden) { box.classList.add('fresh'); setTimeout(() => box.classList.remove('fresh'), 900); }   // cards animate in once
+    if (box.hidden) {                                              // cards animate in once, after a short skeleton
+      box.classList.add('fresh'); setTimeout(() => box.classList.remove('fresh'), 1000);
+      if (!reducedMotion.matches) { $('venues').classList.add('loading'); setTimeout(() => $('venues').classList.remove('loading'), 400); }
+    }
     placesPopup.settle(); box.hidden = false; renderVenues();
     if (mobileMQ.matches) setSheet('peek');
   }
@@ -1128,6 +1133,7 @@
       $('revealTitle').textContent = won.name;
       $('revealText').textContent = tied ? 'The coin flip picked it' : places.length === 1 ? 'Chosen by everyone who voted' : 'Chosen by most votes';
       if (navigator.vibrate) navigator.vibrate([60, 60, 140]);
+      burst(ul.querySelector('.winner'));
       revealTimers.push(setTimeout(() => box.classList.add('settled'), quick ? 0 : 480));     // the other cards are gone: drop them from the layout
       // the button fills over autoMs (CSS) and shows the seconds left; at zero it acts as if it were pressed
       const left = ul.querySelector('.winner .label'), t0 = Date.now(), tick = () => {
@@ -1222,7 +1228,7 @@
     $('partyDialogTitle').textContent = kind === 'join' ? 'Join a party' : 'Start a party';
     $('partyGo').textContent = kind === 'join' ? 'Join' : 'Start';
     $('codeRow').hidden = kind !== 'join';
-    $('partyCodeInput').value = code;
+    $('partyCodeInput').value = code; syncCode();
     $('partyName').value = localStorage.getItem('jadwal-name') || '';
     document.querySelectorAll('#partyMode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === partyMode));
     $('partyDialog').returnValue = '';
@@ -1401,6 +1407,81 @@
     try { await navigator.clipboard.writeText(url); toast('Invite link copied. Send it to your friends.'); }
     catch (e) { toast(url, 8000); }
   };
+
+  /* ---------------- interaction polish ---------------- */
+  /** A burst of small dots from the middle of an element (reveal winner, ready-up). */
+  function burst(el, colors = COLORS.map((c) => c.hex)) {
+    if (reducedMotion.matches || !el) return;
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    for (let i = 0; i < 18; i++) {
+      const p = document.createElement('i'), a = Math.PI * 2 * i / 18 + Math.random() * 0.4, v = 50 + Math.random() * 70;
+      p.className = 'spark'; p.style.cssText = `left:${x}px;top:${y}px;background:${colors[i % colors.length]}`;
+      document.body.appendChild(p);
+      p.animate([{ transform: 'translate(-50%,-50%)', opacity: 1 },
+        { transform: `translate(calc(-50% + ${Math.cos(a) * v}px), calc(-50% + ${Math.sin(a) * v + 24}px)) scale(.3)`, opacity: 0 }],
+      { duration: 650 + Math.random() * 250, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => p.remove();
+    }
+  }
+  $('readyBtn').addEventListener('click', () => { if (!$('readyBtn').classList.contains('on')) burst($('readyBtn')); });
+  /** A risky button only acts after being held; a quick tap says so. Keyboard presses go straight through. */
+  function holdToConfirm(btn, ms = 900) {
+    let timer = 0, ok = false, doneAt = 0;
+    const cancel = () => { clearTimeout(timer); btn.classList.remove('holding'); };
+    btn.classList.add('hold'); btn.style.setProperty('--hold', ms + 'ms');
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button) return; cancel(); void btn.offsetWidth; btn.classList.add('holding');
+      timer = setTimeout(() => { btn.classList.remove('holding'); if (navigator.vibrate) navigator.vibrate(40); ok = true; doneAt = Date.now(); btn.click(); ok = false; }, ms);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((n) => btn.addEventListener(n, cancel));
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    btn.addEventListener('click', (e) => {
+      if (ok || e.detail === 0) return;
+      e.stopImmediatePropagation();
+      if (Date.now() - doneAt > 600) toast('Press and hold to confirm');
+    }, true);
+  }
+  holdToConfirm($('partyLeave')); holdToConfirm($('endTrip'));
+  /** Friend rows (pins on one device): swipe left to remove. */
+  (function swipeToRemove() {
+    const ul = $('friends'); let d = null;
+    ul.addEventListener('pointerdown', (e) => {
+      const li = e.target.closest('.friend');
+      if (!li || state.party || e.button || e.target.closest('input, button, select')) return;
+      d = { li, x: e.clientX, y: e.clientY, id: e.pointerId, dx: 0, on: false };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      if (!d.on) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dy) > Math.abs(dx)) { d = null; return; }
+        d.on = true; d.li.classList.add('swiping'); try { d.li.setPointerCapture(d.id); } catch (err) { /* released */ }
+      }
+      d.dx = Math.min(0, dx);
+      d.li.style.setProperty('--sx', (d.dx < -140 ? -140 + (d.dx + 140) * 0.25 : d.dx) + 'px');       // rubber band past the end
+    });
+    const end = (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      const { li, dx, on } = d; d = null;
+      if (!on) return;
+      li.classList.remove('swiping');
+      if (dx > -90) { li.style.setProperty('--sx', '0px'); return; }
+      const f = state.friends.find((x) => String(x.id) === li.dataset.id); if (!f) return;
+      if (navigator.vibrate) navigator.vibrate(30);
+      li.style.height = li.offsetHeight + 'px'; void li.offsetHeight; li.classList.add('gone');
+      setTimeout(() => removeFriend(f), reducedMotion.matches ? 0 : 260);
+    };
+    window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+  })();
+  /** The join code is checked as you type: only letters and digits, a count, a tick at four, Join waits for it. */
+  function syncCode() {
+    const inp = $('partyCodeInput'), row = $('codeRow'), v = inp.value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 4);
+    if (v !== inp.value) { inp.value = v; row.classList.remove('shake'); void row.offsetWidth; row.classList.add('shake'); }
+    row.classList.toggle('ok', v.length === 4); row.classList.toggle('part', v.length > 0 && v.length < 4);
+    $('codeFb').textContent = v.length && v.length < 4 ? `${v.length}/4` : '';
+    $('partyGo').disabled = partyKind === 'join' && v.length < 4;
+  }
+  $('partyCodeInput').addEventListener('input', syncCode);
 
   /* ---------------- bottom sheet (peek / half / full) ---------------- */
   const panel = $('panel');

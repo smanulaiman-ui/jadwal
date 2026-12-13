@@ -323,6 +323,8 @@
         else sub = 'Starts when more than half are ready';
       }
       $('tripMain').textContent = main; $('tripSub').textContent = sub;
+      const step = going ? (T.holding(trip) ? 1 : 2) : 0;
+      [...$('tripSteps').children].forEach((li, i) => { li.classList.toggle('done', i < step); li.classList.toggle('now', i === step); });
       const ring = $('tripRing'); ring.hidden = frac === null;
       if (frac !== null) {
         ring.querySelector('.bar-ring').style.strokeDashoffset = String(100 * (1 - frac));

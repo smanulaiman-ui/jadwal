@@ -565,3 +565,49 @@ body.driving .leaflet-control-container { display: none; }
   .search-results button:hover { background: rgba(72,72,74,.5); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* ---------- interaction polish: hold to confirm, swipe, skeleton, empty state, steps, input feedback, burst ---------- */
+.hold { position: relative; overflow: hidden; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.hold::after { content: ''; position: absolute; inset: 0; background: rgba(255, 69, 58, .3); transform: scaleX(0); transform-origin: left; transition: transform .2s; pointer-events: none; }
+.hold.holding::after { transform: scaleX(1); transition: transform var(--hold) linear; }
+.text-btn.hold { padding: 3px 8px; border-radius: 8px; }
+
+.friend { position: relative; overflow: hidden; touch-action: pan-y; }
+.friend > * { transform: translateX(var(--sx, 0px)); }
+.friend:not(.swiping) > * { transition: transform .4s var(--spring); }
+.friend::after { content: 'Remove'; position: absolute; top: 0; right: 0; bottom: 0; width: max(0px, calc(-1 * var(--sx, 0px))); display: flex; align-items: center; justify-content: center;
+  background: var(--red); color: #fff; font-size: 14px; font-weight: 600; overflow: hidden; white-space: nowrap; pointer-events: none; }
+.friend:not(.swiping)::after { transition: width .4s var(--spring); }
+.friend.gone { --sx: -100%; height: 0 !important; min-height: 0; padding-block: 0; opacity: 0; transition: height .26s var(--ease), min-height .26s, padding .26s, opacity .22s; }
+
+.cards.loading .card > *, .cards.loading .empty { visibility: hidden; }
+.cards.loading .card { background: linear-gradient(100deg, var(--cell) 30%, rgba(118, 118, 128, .34) 50%, var(--cell) 70%) 0 0 / 200% 100%; animation: shimmer 1s linear infinite !important; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+.friends-empty { display: flex; align-items: center; gap: 14px; padding: 14px 16px; animation: settle .5s var(--spring) backwards; }
+.friends-empty b { display: block; font-weight: 600; }
+.friends-empty small { display: block; color: var(--label2); font-size: 12.5px; margin-top: 2px; }
+.pin-demo { position: relative; width: 44px; height: 44px; display: grid; place-items: center; flex-shrink: 0; color: var(--blue); }
+.pin-demo svg:not(.leaflet-zoom-animated) { width: 24px; height: 24px; animation: pin-hover 2.4s ease-in-out infinite; }
+.pin-demo i { position: absolute; inset: 4px; border-radius: 50%; border: 2px solid var(--blue); opacity: 0; animation: ripple 2.4s ease-out infinite; }
+.pin-demo i + i { animation-delay: 1.2s; }
+
+.steps { list-style: none; margin: 0 0 10px; padding: 0 4px; display: flex; }
+.steps li { flex: 1; position: relative; padding-top: 22px; text-align: center; font-size: 12px; color: var(--label3); transition: color .3s; }
+.steps li::before { content: ''; position: absolute; top: 3px; left: 50%; width: 14px; height: 14px; margin-left: -7px; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid var(--label3); background: var(--cell-solid); z-index: 1; transition: background .3s, border-color .3s, transform .4s var(--spring); }
+.steps li::after { content: ''; position: absolute; top: 9px; left: -50%; width: 100%; height: 2px; background: linear-gradient(var(--green), var(--green)) left / 0% 100% no-repeat, var(--fill); transition: background-size .5s var(--ease); }
+.steps li:first-child::after { display: none; }
+.steps li.done, .steps li.now { color: var(--label2); }
+.steps li.now { color: var(--label); }
+.steps li.done::before { background: var(--green); border-color: var(--green); }
+.steps li.now::before { background: var(--blue); border-color: var(--blue); transform: scale(1.2); }
+.steps li.done::after, .steps li.now::after { background-size: 100% 100%, auto; }
+
+.field .fb { font-style: normal; font-size: 13px; color: var(--label2); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.field.ok .fb { width: 7px; height: 13px; margin: 0 6px 3px 0; border: solid var(--green); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); animation: bloom .35s var(--spring); }
+.field.part .fb { color: var(--orange); }
+.field.shake { animation: shake .3s; }
+@keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+
+.spark { position: fixed; width: 7px; height: 7px; border-radius: 50%; pointer-events: none; z-index: 9999; }
